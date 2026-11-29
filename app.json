@@ -11,7 +11,8 @@
         "expo-image-picker",
         {
           "photosPermission": "CERQUITA necesita tus fotos para subir los documentos del conductor.",
-          "cameraPermission": "CERQUITA necesita la cámara para fotografiar tus documentos."
+          "cameraPermission": "CERQUITA necesita la cámara para fotografiar tus documentos.",
+          "microphonePermission": false
         }
       ]
     ],
@@ -20,7 +21,9 @@
       
             "permissions": [
         "android.permission.ACCESS_FINE_LOCATION",
-        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION"
+      ],
+      "blockedPermissions": [
         "android.permission.RECORD_AUDIO"
       ],
       "config": {
