@@ -12,6 +12,7 @@ returns jsonb language sql stable security definer set search_path = public as $
   where p.active and p.show_domicilios and p.kind = 'code'
     and coalesce(p.audience, 'passenger') = 'passenger'
     and p.code is not null
+    and (p.starts_at is null or p.starts_at <= now())
     and (p.ends_at is null or p.ends_at > now())
     and (p.max_uses is null or p.uses < p.max_uses);
 $$;
