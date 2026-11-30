@@ -746,6 +746,17 @@ function Passenger({ uid, cfg, cats, D, refresh }) {
     return { km: kk, min: Math.max(4, Math.ceil(km / (c === 'moto' ? 30 : 24) * 60)), ref, lo: Math.ceil(ref * cfg.min_offer_pct / 100), hi: Math.floor(ref * cfg.max_offer_pct / 100) };
   })();
   const price = pr ?? k?.ref ?? 0;
+  // Promoción automática (por día/hora o primer viaje): se calcula sola, sin código
+  const [autoP, setAutoP] = useState(null);
+  useEffect(() => {
+    if (r || !price) { setAutoP(null); return; }
+    let alive = true;
+    const t = setTimeout(async () => {
+      const { data } = await supabase.rpc('best_auto_promo', { p_fare: price, p_cat: c });
+      if (alive) setAutoP(data?.ok ? data : null);
+    }, 600);
+    return () => { alive = false; clearTimeout(t); };
+  }, [price, c, r?.id]);
 
   // Búsqueda de direcciones escritas (geocodificación)
   // Ciudad del pasajero (para completar direcciones escritas sin ciudad)
@@ -980,6 +991,12 @@ function Passenger({ uid, cfg, cats, D, refresh }) {
               <Btn t="Aplicar" ghost small onPress={applyPromo} />
             </View>
             {promoMsg && <Text style={{ color: promoMsg.ok ? C.d : C.red, marginBottom: 8 }}>{promoMsg.t}</Text>}
+            {!promo.trim() && autoP && (
+              <View style={{ backgroundColor: '#e8f7ee', borderRadius: 10, padding: 10, marginBottom: 8 }}>
+                <Text style={{ color: C.d, fontWeight: '700' }}>🎁 {autoP.description || 'Promoción CERQUITA'}</Text>
+                <Text style={{ color: C.d }}>Te descontamos {$c(autoP.discount)} automáticamente: pagas {$c(Math.max(0, price - autoP.discount))} (lo asume CERQUITA).</Text>
+              </View>
+            )}
             <Btn t={busy ? 'Enviando…' : 'Proponer mi precio'} onPress={request} />
           </Card>
         )}
@@ -1177,10 +1194,53 @@ function Docs({ drv, docs = [], refresh }) {
 }
 
 // ===== Conductor =====
+// Modo plataforma gratis (lo activa la administración desde el panel)
+const freeOn = cfg => !!cfg?.free_mode && (!cfg.free_until || new Date(cfg.free_until) > new Date());
+const FreeBox = ({ cfg }) => (
+  <View style={{ backgroundColor: '#e8f7ee', borderColor: '#9fdcb6', borderWidth: 1, borderRadius: 12, padding: 12, marginTop: 8 }}>
+    <Text style={{ color: C.d, fontWeight: '800', fontSize: 15 }}>🎉 {cfg.free_message || '¡CERQUITA es gratis por tiempo limitado!'}</Text>
+    <Text style={{ color: C.fg, marginTop: 4 }}>No te cobramos comisión y puedes conectarte sin recargar. Tu saldo no se toca.{cfg.free_until ? ` Válido hasta el ${new Date(cfg.free_until).toLocaleDateString('es-CO')}.` : ''}</Text>
+  </View>
+);
+
+function DriverPromos({ drv, trips }) {
+  const [p, setP] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    supabase.rpc('driver_promos').then(({ data }) => { if (alive && data) setP(data); });
+    return () => { alive = false; };
+  }, [drv.id, drv.balance, trips]);
+  const L = p?.promos || [];
+  if (!L.length) return null;
+  const PN = { day: 'hoy', week: 'esta semana', month: 'este mes' };
+  return (
+    <Card>
+      <Text style={s.h}>🎁 Mis promociones</Text>
+      {L.map((x, i) => (
+        <View key={i} style={{ borderTopWidth: i ? 1 : 0, borderColor: C.br, paddingVertical: 8 }}>
+          <Text style={{ fontWeight: '700', color: C.fg }}>{x.description}</Text>
+          {x.kind === 'trip_goal' && (
+            <>
+              <Mut>{x.done ? `✅ ¡Cumpliste la meta ${PN[x.goal_period]}! Te abonamos ${$c(x.bonus_amount)}.` : `Completa ${x.goal_trips} viajes ${PN[x.goal_period]} y gana ${$c(x.bonus_amount)}. Llevas ${Math.min(x.progress || 0, x.goal_trips)} de ${x.goal_trips}.`}</Mut>
+              <View style={{ height: 8, backgroundColor: C.br, borderRadius: 4, marginTop: 6, overflow: 'hidden' }}>
+                <View style={{ height: 8, width: `${Math.min(100, Math.round(((x.progress || 0) / x.goal_trips) * 100))}%`, backgroundColor: C.d }} />
+              </View>
+            </>
+          )}
+          {x.kind === 'commission' && <Mut>Mientras dure, pagas {x.commission_pct}% de comisión por viaje.</Mut>}
+          {x.kind === 'welcome_bonus' && <Mut>✅ Recibiste tu bono de bienvenida de {$c(x.bonus_amount)}.</Mut>}
+          {!!x.ends_at && <Mut>Hasta el {new Date(x.ends_at).toLocaleDateString('es-CO')}</Mut>}
+        </View>
+      ))}
+    </Card>
+  );
+}
+
 function Wallet({ drv, wallet = [], cfg, refresh }) {
   const [amt, setAmt] = useState(50000), [busy, setBusy] = useState(false), [open, setOpen] = useState(false);
-  const low = drv.balance < cfg.min_balance;
-  const KIND = { recarga: 'Recarga', recarga_manual: 'Recarga', comision: 'Comisión de viaje', ajuste: 'Ajuste' };
+  const free = freeOn(cfg);
+  const low = !free && drv.balance < cfg.min_balance;
+  const KIND = { recarga: 'Recarga', recarga_manual: 'Recarga', comision: 'Comisión de viaje', ajuste: 'Ajuste', bono: '🎁 Bono' };
   const sync = async () => {
     setBusy(true);
     try { await supabase.functions.invoke('wompi-sync'); } catch (e) {}
@@ -1204,7 +1264,7 @@ function Wallet({ drv, wallet = [], cfg, refresh }) {
         <View><Mut>Saldo disponible</Mut><Text style={[s.kpi, low && { color: C.red }]}>{$c(drv.balance)}</Text></View>
         <Btn t={open ? 'Cerrar' : 'Recargar'} color={C.d} small onPress={() => setOpen(!open)} />
       </View>
-      <Mut>CERQUITA descuenta el {cfg.commission_pct}% de cada carrera de tu saldo.</Mut>
+      {free ? <FreeBox cfg={cfg} /> : <Mut>CERQUITA descuenta el {cfg.commission_pct}% de cada carrera de tu saldo.</Mut>}
       {low && <Text style={{ color: C.red, marginTop: 6 }}>Necesitas al menos {$c(cfg.min_balance)} para conectarte y recibir viajes. Recarga tu saldo.</Text>}
       {open && (
         <View style={{ marginTop: 10 }}>
@@ -1535,10 +1595,11 @@ function Driver({ uid, cfg, cats, D, refresh }) {
         </View>
         <DriverPhoto drv={drv} docs={D.docs} refresh={refresh} />
         <Wallet drv={drv} wallet={D.wallet} cfg={cfg} refresh={refresh} />
+        <DriverPromos drv={drv} trips={(D.dh || []).length} />
         <PayInfo drv={drv} refresh={refresh} />
         <Card>
           <Text style={{ fontWeight: '700' }}>{v?.model} · {v?.plate} · {cats[drv.category]?.name}</Text>
-          <Mut>{D.plan ? `Plan ${D.plan.plans?.name} · comisión ${D.plan.plans?.commission_pct}% · vence ${new Date(D.plan.ends_at).toLocaleDateString('es-CO')}` : `Comisión general ${cfg.commission_pct}%`}</Mut>
+          <Mut>{freeOn(cfg) ? '🎉 Comisión 0% · plataforma gratis' : D.plan ? `Plan ${D.plan.plans?.name} · comisión ${D.plan.plans?.commission_pct}% · vence ${new Date(D.plan.ends_at).toLocaleDateString('es-CO')}` : `Comisión general ${cfg.commission_pct}%`}</Mut>
           <Btn t={drv.online ? 'Desconectarme' : 'Conectarme'} color={drv.online ? C.red : C.d} onPress={() => (dSusp && !drv.online ? Alert.alert('Cuenta suspendida', `No puedes conectarte ${untilTxt(ds.driver_until)}.`) : !drv.online && !(D.docs || []).some(d => d.doc_type === 'foto' && d.status !== 'rejected') ? Alert.alert('Falta tu foto', 'Sube tu foto de perfil (arriba, «Tomar selfie») para poder conectarte. Los pasajeros la ven antes de aceptar tu oferta.') : online())} style={{ marginTop: 8 }} />
           <Btn t="🚫 Zonas bloqueadas" ghost small onPress={() => setZonesOpen(true)} style={{ marginTop: 8 }} />
         </Card>
