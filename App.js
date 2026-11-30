@@ -14,6 +14,9 @@ import { extractTextFromImage, isSupported } from 'expo-text-extractor';
 const SB_URL = 'https://bwcluuunbaxpmdpscekg.supabase.co';
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ3Y2x1dXVuYmF4cG1kcHNjZWtnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMzODM3NDYsImV4cCI6MjEwODk1OTc0Nn0.0Pi0yGf_fHVBjWJJdlkxO6yVvEa1_RBY4-izbsMCDCs';
 const WEB = 'https://yersonmorenodiaz7-cmyk.github.io/cerquita-transporte/';
+// Cupones de comercios de Cerquita Domicilios (servicio público de solo lectura, sin llaves)
+const DOMI_PROMOS = 'https://rlaxqsuxemawtiizvicq.supabase.co/functions/v1/promos-cruzadas';
+const DOMI_APP = 'com.proasech.cerquita';
 const supabase = createClient(SB_URL, SB_KEY, { auth: { storage: AsyncStorage, autoRefreshToken: true, persistSession: true, detectSessionInUrl: false } });
 
 // Las notificaciones locales suenan y vibran aunque la app esté en segundo plano
@@ -353,7 +356,7 @@ function Main({ user }) {
         <T onPress={() => setMenuOpen(true)} accessibilityLabel="Abrir menú" style={s.burger}><Text style={{ fontSize: 22, color: C.fg }}>☰</Text></T>
       </View>
       <SideMenu open={menuOpen} onClose={() => setMenuOpen(false)} name={B.p?.full_name} role={role} staff={staff} go={go} />
-      <InfoSheet k={sheet} onClose={() => setSheet(null)} uid={uid} rides={D.rides || []} />
+      <InfoSheet k={sheet} onClose={() => setSheet(null)} uid={uid} rides={D.rides || []} role={role} />
       {role === 'p' && <Passenger {...props} />}
       {role === 'd' && <Driver {...props} />}
       {role === 'a' && <ScrollView contentContainerStyle={{ padding: 12 }}><Card><Text style={s.h}>Administración</Text><Mut>El panel de administración (conductores, tarifas, viajes y alertas) está en la versión web.</Mut><Btn t="Abrir panel web" color="#6d4aff" onPress={() => Linking.openURL(WEB + 'admin.html')} style={{ marginTop: 10 }} /></Card></ScrollView>}
@@ -379,6 +382,7 @@ function SideMenu({ open, onClose, name, role, staff, go }) {
             {it('🛡️', 'Seguridad', 'safety')}
             {it('👥', 'Contactos de confianza', 'contacts')}
             {it('🏷️', 'Códigos de descuento', 'promo')}
+            {it('🛍️', 'Cupones de comercios', 'cupones')}
             {it('⚙️', 'Configuración', 'config')}
             {it('💬', 'Ayuda y soporte', 'help')}
             {it('📄', 'Términos y privacidad', 'legal')}
@@ -448,10 +452,49 @@ function CityInfo() {
   return <View><Text style={{ fontSize: 18, fontWeight: '800', marginBottom: 6 }}>📍 {c}</Text><Mut>CERQUITA usa tu ubicación para mostrarte el mapa de tu ciudad y los conductores cercanos. Si viajas a otra ciudad, se actualiza sola.</Mut></View>;
 }
 
-function InfoSheet({ k, onClose, uid, rides }) {
-  const T_ = { city: 'Ciudad', history: 'Historial de viajes', safety: 'Seguridad', contacts: 'Contactos de confianza', help: 'Ayuda y soporte' };
+// Cupones que los comercios de Cerquita Domicilios ofrecen a pasajeros y conductores de CERQUITA
+function StoreCoupons({ role }) {
+  const [L, setL] = useState(null), [err, setErr] = useState(false), [seen, setSeen] = useState({});
+  useEffect(() => {
+    let alive = true;
+    fetch(`${DOMI_PROMOS}?para=${role === 'd' ? 'drivers' : 'passengers'}`)
+      .then(r => r.json()).then(j => { if (alive) setL(j.promos || []); })
+      .catch(() => { if (alive) setErr(true); });
+    return () => { alive = false; };
+  }, [role]);
+  const openDomi = () => Linking.openURL(`market://details?id=${DOMI_APP}`).catch(() => Linking.openURL(`https://play.google.com/store/apps/details?id=${DOMI_APP}`));
+  if (err) return <Mut>No pudimos cargar los cupones. Revisa tu internet e intenta de nuevo.</Mut>;
+  if (!L) return <ActivityIndicator color={C.d} style={{ marginVertical: 20 }} />;
+  if (!L.length) return <Mut>Por ahora no hay cupones de comercios. ¡Vuelve pronto!</Mut>;
+  return (
+    <View>
+      <Mut>Obtén tu cupón y úsalo al pagar tu pedido en la app Cerquita Domicilios.</Mut>
+      {L.map(x => (
+        <View key={x.code} style={{ borderWidth: 1, borderStyle: 'dashed', borderColor: C.br, borderRadius: 12, padding: 12, marginTop: 10 }}>
+          <Text style={{ fontWeight: '700', color: C.fg }}>{x.description}</Text>
+          <Mut>{x.store}{x.min_subtotal ? ` · desde compras de ${$c(x.min_subtotal)}` : ''}{x.max_discount ? ` · descuento hasta ${$c(x.max_discount)}` : ''}{x.ends_at ? ` · hasta el ${new Date(x.ends_at).toLocaleDateString('es-CO')}` : ''}</Mut>
+          {seen[x.code] ? (
+            <View style={{ backgroundColor: '#e8f7ee', borderRadius: 10, padding: 10, marginTop: 8, alignItems: 'center' }}>
+              <Text style={{ color: C.d }}>Tu código</Text>
+              <Text selectable style={{ fontSize: 22, fontWeight: '800', color: C.d, letterSpacing: 1 }}>{x.code}</Text>
+              <Text style={{ color: C.d, fontSize: 12, textAlign: 'center' }}>Escríbelo en «Código de descuento» al pagar en Cerquita Domicilios</Text>
+              <View style={[s.row, { marginTop: 8 }]}>
+                <Btn t="📤 Compartir" ghost small onPress={() => Share.share({ message: `Cupón ${x.code}: ${x.description} en ${x.store}. Úsalo en la app Cerquita Domicilios.` })} />
+                <Btn t="Abrir Cerquita Domicilios" color={C.d} small onPress={openDomi} />
+              </View>
+            </View>
+          ) : <Btn t="Obtener cupón" color={C.d} small onPress={() => setSeen(v => ({ ...v, [x.code]: true }))} style={{ marginTop: 8 }} />}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function InfoSheet({ k, onClose, uid, rides, role }) {
+  const T_ = { cupones: 'Cupones de comercios', city: 'Ciudad', history: 'Historial de viajes', safety: 'Seguridad', contacts: 'Contactos de confianza', help: 'Ayuda y soporte' };
   return (
     <Sheet open={!!k} onClose={onClose} title={T_[k] || ''}>
+      {k === 'cupones' && <StoreCoupons role={role} />}
       {k === 'city' && <CityInfo />}
       {k === 'history' && (rides.some(x => ['completed', 'cancelled', 'expired'].includes(x.status)) ? <History rides={rides} /> : <Mut>Aún no tienes viajes terminados.</Mut>)}
       {k === 'safety' && <View>
