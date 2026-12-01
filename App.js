@@ -19,6 +19,23 @@ const DOMI_PROMOS = 'https://rlaxqsuxemawtiizvicq.supabase.co/functions/v1/promo
 const DOMI_APP = 'com.proasech.cerquita';
 const supabase = createClient(SB_URL, SB_KEY, { auth: { storage: AsyncStorage, autoRefreshToken: true, persistSession: true, detectSessionInUrl: false } });
 
+// ===== Reporte automático de errores (para «Salud del sistema» en el panel) =====
+let APP_VER = '';
+try { APP_VER = require('./app.json').expo.version || ''; } catch (e) { }
+const _reported = new Set();
+const reportError = (err, screen) => {
+  try {
+    const msg = String(err?.message || err || '').slice(0, 500);
+    if (!msg || _reported.has(msg) || _reported.size > 20) return;
+    _reported.add(msg);
+    supabase.rpc('report_app_error', { p_message: msg, p_stack: String(err?.stack || '').slice(0, 3000), p_screen: screen || null, p_platform: Platform.OS, p_os: String(Platform.Version), p_version: APP_VER }).then(() => { }, () => { });
+  } catch (e) { }
+};
+if (global.ErrorUtils?.setGlobalHandler) {
+  const prevHandler = global.ErrorUtils.getGlobalHandler?.();
+  global.ErrorUtils.setGlobalHandler((e, fatal) => { reportError(e, fatal ? 'cierre de la app' : 'general'); prevHandler && prevHandler(e, fatal); });
+}
+
 // Las notificaciones locales suenan y vibran aunque la app esté en segundo plano
 Notifications.setNotificationHandler({ handleNotification: async () => ({ shouldShowAlert: false, shouldShowBanner: false, shouldShowList: false, shouldPlaySound: false, shouldSetBadge: false }) });
 
@@ -138,6 +155,7 @@ const Popup = ({ open, onClose, icon, iconBg, title, children, btn = 'Entendido'
 class Boundary extends React.Component {
   state = { err: null };
   static getDerivedStateFromError(err) { return { err }; }
+  componentDidCatch(err) { reportError(err, 'pantalla'); }
   render() {
     if (!this.state.err) return this.props.children;
     return (
