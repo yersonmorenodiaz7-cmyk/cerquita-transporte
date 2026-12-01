@@ -384,6 +384,7 @@ function SideMenu({ open, onClose, name, role, staff, go }) {
             {it('🏷️', 'Códigos de descuento', 'promo')}
             {it('🛍️', 'Cupones de comercios', 'cupones')}
             {it('⚙️', 'Configuración', 'config')}
+            {it('📝', 'Mis reclamos', 'reclamos')}
             {it('💬', 'Ayuda y soporte', 'help')}
             {it('📄', 'Términos y privacidad', 'legal')}
             {staff && it('🛠️', 'Administración', 'a')}
@@ -491,7 +492,7 @@ function StoreCoupons({ role }) {
 }
 
 function InfoSheet({ k, onClose, uid, rides, role }) {
-  const T_ = { cupones: 'Cupones de comercios', city: 'Ciudad', history: 'Historial de viajes', safety: 'Seguridad', contacts: 'Contactos de confianza', help: 'Ayuda y soporte' };
+  const T_ = { cupones: 'Cupones de comercios', city: 'Ciudad', history: 'Historial de viajes', safety: 'Seguridad', contacts: 'Contactos de confianza', help: 'Ayuda y soporte', reclamos: 'Mis reclamos' };
   return (
     <Sheet open={!!k} onClose={onClose} title={T_[k] || ''}>
       {k === 'cupones' && <StoreCoupons role={role} />}
@@ -504,12 +505,13 @@ function InfoSheet({ k, onClose, uid, rides, role }) {
         <Btn t="📞 Llamar a la Policía (123)" color={C.red} onPress={() => Linking.openURL('tel:123')} style={{ marginTop: 8 }} />
       </View>}
       {k === 'contacts' && <Contacts />}
+      {k === 'reclamos' && <MyClaims uid={uid} role={role} />}
       {k === 'help' && <View>
         <Btn t="💬 Escribir a soporte por WhatsApp" color={C.d} onPress={() => supportWA()} />
         <Mut>WhatsApp de soporte: 321 795 5639</Mut>
         <View style={{ height: 12 }} />
-        <Mut>También puedes dejar una reclamación por escrito y te responderemos pronto.</Mut>
-        <Report uid={uid} />
+        <Mut>¿Tuviste un problema con un viaje (cobro, trato, seguridad, objeto olvidado)? Déjalo en Menú → Mis reclamos y sigue la respuesta allí.</Mut>
+        <Report uid={uid} role={role} />
       </View>}
     </Sheet>
   );
@@ -579,13 +581,15 @@ function History({ rides = [] }) {
   );
 }
 
-// ===== Reportar un problema (reclamaciones) =====
-function Report({ uid, rideId }) {
-  const [open, setOpen] = useState(false), [kind, setKind] = useState('Cobro'), [txt, setTxt] = useState('');
+// ===== Reportar un problema (quejas y reclamos) =====
+const CLAIM_KINDS = { p: ['Cobro', 'Conductor', 'Trato', 'Seguridad', 'Objeto olvidado', 'Otro'], d: ['Pasajero', 'Cobro', 'Trato', 'Seguridad', 'Objeto olvidado', 'Otro'] };
+function Report({ uid, rideId, role, rides, startOpen, onSent }) {
+  const kinds = CLAIM_KINDS[role === 'd' ? 'd' : 'p'];
+  const [open, setOpen] = useState(!!startOpen), [kind, setKind] = useState(kinds[0]), [txt, setTxt] = useState(''), [rid, setRid] = useState(rideId || null);
   const send = async () => {
     if (txt.trim().length < 10) return Alert.alert('CERQUITA', 'Cuéntanos qué pasó (mínimo 10 letras).');
-    if (await m(supabase.from('claims').insert({ user_id: uid, ride_id: rideId || null, kind, description: txt.trim() }))) {
-      Alert.alert('CERQUITA', 'Recibimos tu reclamación. Te responderemos pronto.'); setTxt(''); setOpen(false);
+    if (await m(supabase.from('claims').insert({ user_id: uid, ride_id: rideId || rid || null, kind, description: txt.trim() }))) {
+      Alert.alert('CERQUITA', 'Recibimos tu caso. Te responderemos en máximo 15 días hábiles. Sigue el estado en Menú → Mis reclamos.'); setTxt(''); setOpen(false); onSent && onSent();
     }
   };
   if (!open) return <T onPress={() => setOpen(true)}><Text style={{ color: C.mut, textAlign: 'center', marginVertical: 10 }}>¿Tuviste un problema? Reportar</Text></T>;
@@ -593,11 +597,68 @@ function Report({ uid, rideId }) {
     <Card>
       <Text style={s.h}>Reportar un problema</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
-        {['Cobro', 'Conductor', 'Seguridad', 'Otro'].map(k => <Chip key={k} t={k} on={kind === k} color={C.p} onPress={() => setKind(k)} />)}
+        {kinds.map(k => <Chip key={k} t={k} on={kind === k} color={C.p} onPress={() => setKind(k)} />)}
       </ScrollView>
+      {!rideId && rides && rides.length > 0 && <View style={{ marginBottom: 10 }}>
+        <Mut>¿De cuál viaje? (opcional)</Mut>
+        {rides.map(x => <T key={x.id} onPress={() => setRid(rid === x.id ? null : x.id)} style={{ padding: 8, borderRadius: 10, borderWidth: 1, borderColor: rid === x.id ? C.p : C.br, marginTop: 6 }}>
+          <Text numberOfLines={1} style={{ fontWeight: rid === x.id ? '700' : '400' }}>{new Date(x.created_at).toLocaleDateString('es-CO')} · {x.origin_name} → {x.dest_name}</Text>
+          {x.agreed_fare ? <Mut>Precio acordado {$c(x.agreed_fare)}</Mut> : null}
+        </T>)}
+      </View>}
       <Input placeholder="Cuéntanos qué pasó" value={txt} onChangeText={setTxt} multiline style={{ minHeight: 80, textAlignVertical: 'top' }} maxLength={500} />
-      <View style={s.row}><Btn t="Enviar" small onPress={send} /><Btn t="Cancelar" ghost small onPress={() => setOpen(false)} /></View>
+      <View style={s.row}><Btn t="Enviar" small onPress={send} />{!startOpen && <Btn t="Cancelar" ghost small onPress={() => setOpen(false)} />}</View>
     </Card>
+  );
+}
+
+// ===== Mis reclamos: estado, respuesta, conformidad y versión de la otra parte =====
+function MyClaims({ uid, role }) {
+  const [L, setL] = useState(null), [P, setP] = useState([]), [rides, setRides] = useState([]), [nuevo, setNuevo] = useState(false), [ans, setAns] = useState({});
+  const ST = { open: ['Recibido', '#a31d28', '#fde4e6'], in_review: ['En revisión', '#8a5d00', '#fff3d6'], resolved: ['Resuelto', '#0b7a3e', '#e1f6ea'] };
+  const load = async () => {
+    const [a, b] = await Promise.all([
+      supabase.from('claims').select('id,case_no,kind,description,status,resolution,coupon_code,created_at,resolved_at,satisfied,feedback_at,due_at').eq('user_id', uid).order('created_at', { ascending: false }).limit(30),
+      supabase.rpc('my_party_claims'),
+    ]);
+    setL(a.data || []); setP((b.data || []).filter(x => x.status !== 'resolved'));
+    let q = supabase.from('rides').select('id,origin_name,dest_name,agreed_fare,created_at').in('status', ['completed', 'cancelled']).order('created_at', { ascending: false }).limit(5);
+    if (role === 'd') { const { data: dr } = await supabase.from('drivers').select('id').eq('user_id', uid).maybeSingle(); if (!dr) return setRides([]); q = q.eq('driver_id', dr.id); } else q = q.eq('passenger_id', uid);
+    const { data: rr } = await q; setRides(rr || []);
+  };
+  useEffect(() => { load(); }, []);
+  const feedback = async (id, ok) => { const { error } = await supabase.rpc('claim_feedback', { p_claim: id, p_ok: ok }); if (error) return Alert.alert('CERQUITA', error.message); if (!ok) Alert.alert('CERQUITA', 'Reabrimos tu caso. Lo revisaremos de nuevo.'); load(); };
+  const respond = async id => { const { error } = await supabase.rpc('claim_party_respond', { p_claim: id, p_text: ans[id] || '' }); if (error) return Alert.alert('CERQUITA', error.message); Alert.alert('CERQUITA', 'Recibimos tu versión. Gracias.'); load(); };
+  if (!L) return <ActivityIndicator style={{ margin: 20 }} />;
+  return (
+    <View>
+      {P.map(x => <Card key={x.id}>
+        <Text style={{ fontWeight: '800' }}>📝 Te pedimos tu versión · caso #{x.case_no}</Text>
+        <Mut>Reporte: {x.kind} · “{x.description}”</Mut>
+        {x.party_question ? <Text style={{ marginTop: 6 }}>Pregunta de CERQUITA: {x.party_question}</Text> : null}
+        {x.party_response ? <Text style={{ marginTop: 6, color: C.d, fontWeight: '700' }}>✓ Ya enviaste tu versión</Text> : <>
+          <Input placeholder="Cuéntanos qué pasó" value={ans[x.id] || ''} onChangeText={t => setAns({ ...ans, [x.id]: t })} multiline style={{ minHeight: 70, textAlignVertical: 'top', marginTop: 8 }} maxLength={800} />
+          <Btn t="Enviar mi versión" small onPress={() => respond(x.id)} />
+        </>}
+      </Card>)}
+      {nuevo ? <Report uid={uid} role={role} rides={rides} startOpen onSent={() => { setNuevo(false); load(); }} /> : <Btn t="➕ Nuevo reclamo" onPress={() => setNuevo(true)} style={{ marginBottom: 10 }} />}
+      {!L.length && <Mut>No tienes reclamos. Si algo sale mal en un viaje, cuéntanos aquí.</Mut>}
+      {L.map(x => { const st = ST[x.status] || ST.open; return <Card key={x.id}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Text style={{ fontWeight: '800' }}>Caso #{x.case_no} · {x.kind}</Text>
+          <Text style={{ fontSize: 12, fontWeight: '700', color: st[1], backgroundColor: st[2], paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10, overflow: 'hidden' }}>{st[0]}</Text>
+        </View>
+        <Mut>{new Date(x.created_at).toLocaleDateString('es-CO')} · “{x.description}”</Mut>
+        {x.status !== 'resolved' && x.due_at ? <Mut>Te responderemos a más tardar el {new Date(x.due_at).toLocaleDateString('es-CO')}.</Mut> : null}
+        {x.status === 'resolved' && <View style={{ marginTop: 8, backgroundColor: '#f4f6f8', borderRadius: 10, padding: 10 }}>
+          <Text style={{ fontWeight: '700', marginBottom: 4 }}>Respuesta de CERQUITA</Text>
+          <Text>{x.resolution}</Text>
+          {x.coupon_code ? <View style={{ marginTop: 8 }}><Mut>Tu cupón para el próximo viaje:</Mut><Text selectable style={{ fontSize: 20, fontWeight: '900', color: C.d, letterSpacing: 1 }}>{x.coupon_code}</Text><Mut>Escríbelo en «Código de descuento» al pedir tu viaje.</Mut></View> : null}
+          {x.feedback_at ? <Mut>{x.satisfied ? '😊 Nos dijiste que quedaste conforme. ¡Gracias!' : '😞 Reabrimos tu caso.'}</Mut> :
+            <View style={{ marginTop: 8 }}><Text style={{ fontWeight: '700' }}>¿Quedaste conforme?</Text><View style={s.row}><Btn t="Sí" small onPress={() => feedback(x.id, true)} /><Btn t="No" ghost small onPress={() => feedback(x.id, false)} /></View></View>}
+        </View>}
+      </Card>; })}
+    </View>
   );
 }
 
@@ -1115,7 +1176,7 @@ function Passenger({ uid, cfg, cats, D, refresh }) {
           </Card>
         )}
         {r && ['accepted', 'arrived', 'ongoing'].includes(r.status) && <Chat rideId={r.id} uid={uid} who={D.pd?.display_name || 'tu conductor'} />}
-        <Report uid={uid} rideId={r?.id} />
+        <Report uid={uid} rideId={r?.id} role="p" />
       </ScrollView>
       <MapPicker open={picker === 'd'} onClose={() => setPicker(null)} start={d || o} priced from={o} cfg={cfg} cat={cats[c]} catCode={c}
         onConfirm={(g, p) => { setDest(g); setDq(g.name); setPr(p); setPicker(null); }} />
