@@ -65,7 +65,7 @@ async function load(sec){
   if(sec==='programador')D.programador=await q(sb.rpc('dev_health'))||null;
   if(sec==='usuarios')D.usuarios=await q(sb.from('profiles').select('*').order('created_at',{ascending:false}).limit(300))||[];
   if(sec==='reclamaciones')D.reclamaciones=await q(sb.from('claims').select('*,rep:profiles!claims_user_id_fkey(full_name,email,phone),contra:profiles!claims_against_user_fkey(full_name,email,phone),rides(origin_name,dest_name,agreed_fare,offered_fare,reference_fare,distance_km,created_at,status,promo_code,drivers(display_name,rating_avg))').order('created_at',{ascending:false}).limit(300))||[];
-  if(sec==='salud'){const[h,e,r]=await Promise.all([q(sb.from('health_status').select('*').order('service')),q(sb.from('app_errors').select('*').neq('status','fixed').order('last_seen',{ascending:false}).limit(50)),q(sb.from('health_runs').select('ran_at,overall,manual').order('id',{ascending:false}).limit(24))]);D.salud={h:h||[],e:e||[],r:r||[]}}
+  if(sec==='salud'){const[h,e,r,f]=await Promise.all([q(sb.from('health_status').select('*').order('service')),q(sb.from('app_errors').select('*').neq('status','fixed').order('last_seen',{ascending:false}).limit(50)),q(sb.from('health_runs').select('ran_at,overall,manual').order('id',{ascending:false}).limit(24)),q(sb.from('findings').select('*').order('updated_at',{ascending:false}).limit(40))]);D.salud={h:h||[],e:e||[],r:r||[],f:f||[]}}
   if(sec==='soporte')D.soporte=await q(sb.from('support_tickets').select('*,profiles(full_name,email,phone),support_messages(body,from_staff,created_at)').order('updated_at',{ascending:false}).limit(200))||[];
   if(sec==='suspensiones'){const[p,d]=await Promise.all([q(sb.rpc('admin_cancel_alerts')),q(sb.rpc('admin_driver_alerts'))]);D.suspensiones={p:p||[],d:d||[]}}
   if(sec==='sos')D.sos=await q(sb.from('sos_alerts').select('*,profiles(full_name,email,phone)').order('created_at',{ascending:false}).limit(100))||[];
@@ -100,6 +100,15 @@ async doc(path){const{data,error}=await sb.storage.from('driver-docs').createSig
 async paid(id){const ref=prompt('Referencia de la transacción (opcional):')??null;if(ref===null)return;if(await m(sb.from('payments').update({status:'paid',provider_ref:ref||null}).eq('id',id)))load('pagos')},
 async role(id,r){if(await m(sb.from('profiles').update({role:r}).eq('id',id)))load('usuarios')},
 async susp(id,v){if(await m(sb.from('profiles').update({suspended:v}).eq('id',id)))load('usuarios')},
+async rrun(){const{error}=await sb.rpc('admin_revisor_run');if(error)return toast(error.message);toast('El revisor está buscando fallos… se actualiza en unos segundos');setTimeout(()=>load('salud'),30000)},
+async fdec(id,d){const f=(S.D.salud?.f||[]).find(x=>x.id===id);if(!f)return;
+  const msg={aprobar:'¿Autorizar este arreglo?'+(f.fix_type==='codigo'?'\nSe guardará en GitHub y llegará a los celulares con la actualización automática.':''),rechazar:'¿Rechazar este arreglo? No se cambiará nada.',deshacer:'¿Deshacer este arreglo y volver a como estaba antes?'}[d];
+  if(!confirm(msg))return;
+  let error;
+  if(f.fix_type==='codigo'){const r=await sb.functions.invoke('aplicar',{body:{id,decision:d}});error=r.error||(r.data?.error?{message:r.data.error}:null)}
+  else{if(d==='aprobar'&&f.action_key==='revisar_recargas_wompi'){const w=await sb.functions.invoke('wompi-sync');if(w.error)return toast('Wompi: '+w.error.message)}
+    ({error}=await sb.rpc('admin_finding_decide',{p_id:id,p_decision:d}))}
+  if(error)return toast(error.message);toast(d==='aprobar'?'Arreglo aplicado. El revisor verificará que funcione':d==='deshacer'?'Arreglo deshecho':'Arreglo rechazado');load('salud')},
 async hrun(){const{error}=await sb.rpc('admin_health_run');if(error)return toast(error.message);toast('Revisando… en unos segundos se actualiza');setTimeout(()=>load('salud'),12000)},
 async errst(id,st){const{error}=await sb.rpc('admin_error_status',{p_id:id,p_status:st});if(error)return toast(error.message);load('salud')},
 async ssend(id){const el=document.getElementById('sm_'+id),t=(el?.value||'').trim();if(!t)return toast('Escribe la respuesta');const{error}=await sb.rpc('support_send',{p_ticket:id,p_body:t});if(error)return toast(error.message);toast('Respuesta enviada');load('soporte')},
@@ -185,7 +194,25 @@ const OV={ok:['Todo bien','#0b7a3e'],warn:['Hay algo por revisar','#8a5d00'],dow
 const dot=s=>`<span style="display:inline-block;width:11px;height:11px;border-radius:50%;background:${s==='ok'?'#12a150':s==='warn'?'#e8a317':'#d92d3a'};margin-right:8px;flex:none"></span>`;
 const last=H[0]?fd(H.reduce((m,x)=>x.checked_at>m?x.checked_at:m,H[0].checked_at)):'—';
 const st=k=>T.h.find(x=>x.service===k)?.detail||'';
-return`<div class="row" style="justify-content:space-between;margin-bottom:10px"><span class="mut">Revisión automática cada 15 minutos · última: ${last}</span><button class="b" onclick="A.hrun()">🔄 Revisar ahora</button></div>
+const FS={pendiente:['Espera tu autorización','wa'],aplicado:['Aplicado · verificando','wa'],verificado:['Arreglado y verificado','ok'],fallo:['No funcionó','no'],deshecho:['Deshecho','no'],rechazado:['Rechazado',''],resuelto_solo:['Se resolvió solo','ok']};
+const ok2=lv()>=2,FA=T.f.filter(x=>['pendiente','aplicado','fallo'].includes(x.status)),FH=T.f.filter(x=>!['pendiente','aplicado','fallo'].includes(x.status)).slice(0,10);
+const fcard=x=>`<div style="border:${x.status==='pendiente'?'2px solid #e8a317':'1px solid var(--br)'};border-radius:12px;padding:10px 12px;margin-bottom:8px"><div class="row" style="justify-content:space-between"><b>#${x.finding_no} · ${E(x.title)}</b>${pill(FS[x.status][0],FS[x.status][1])}</div>
+ <p style="margin:6px 0">${E(x.simple||'').replace(/\n/g,'<br>')}</p>
+ ${x.diagnosis?`<div style="background:var(--bg);border-radius:8px;padding:8px 10px;font-size:13px;margin:6px 0">🤖 ${E(x.diagnosis).replace(/\n/g,'<br>')}</div>`:''}
+ ${x.review?`<div style="background:var(--bg);border-radius:8px;padding:8px 10px;font-size:13px;margin:6px 0">🧐 ${E(x.review)}</div>`:''}
+ ${x.result?`<p class="mut" style="margin:4px 0">${E(x.result)}</p>`:''}
+ <div class="row" style="margin-top:6px">${x.fix_type==='manual'?'<span class="mut">Este problema no se arregla con un botón: sigue las indicaciones de arriba.</span>':''}
+ ${ok2&&x.status==='pendiente'&&x.fix_type!=='manual'?`<button class="b" onclick="A.fdec('${x.id}','aprobar')">✅ Autorizar arreglo</button><button class="b s g" onclick="A.fdec('${x.id}','rechazar')">Rechazar</button>`:''}
+ ${ok2&&x.status==='fallo'&&x.fix_type==='accion'?`<button class="b s g" onclick="A.fdec('${x.id}','aprobar')">Intentar de nuevo</button>`:''}
+ ${ok2&&['aplicado','verificado','fallo'].includes(x.status)&&(x.undo_data||x.fix_type==='codigo')?`<button class="b s g" onclick="A.fdec('${x.id}','deshacer')">↩️ Deshacer</button>`:''}
+ ${x.pr_url?`<a class="b s g" target="_blank" href="${E(x.pr_url)}">Ver el cambio</a>`:''}
+ ${x.fix_type==='manual'&&x.status==='pendiente'&&ok2?`<button class="b s g" onclick="A.fdec('${x.id}','rechazar')">Ocultar</button>`:''}</div></div>`;
+const revCard=`<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">🤖 Revisor automático</h3><button class="b s g" onclick="A.rrun()">🔎 Buscar fallos ahora</button></div>
+<p class="mut" style="margin:4px 0 10px">Revisa cada hora. Explica cada fallo en palabras simples${st('claude').includes('guardada')?' con Claude':''}${st('chatgpt').includes('guardada')?' (ChatGPT da segunda opinión)':''}, te avisa por Gmail y <b>no arregla nada sin tu autorización</b>. Si un arreglo no funciona, lo deshace solo.</p>
+${FA.length?FA.map(fcard).join(''):'<p class="mut">✅ No hay fallos pendientes.</p>'}
+${FH.length?`<details><summary class="mut" style="cursor:pointer">Historial de arreglos (${FH.length})</summary><div style="margin-top:8px">${FH.map(fcard).join('')}</div></details>`:''}
+${ok2?'':'<p class="mut">Solo supervisores y administradores pueden autorizar o deshacer arreglos.</p>'}</div>`;
+return revCard+`<div class="row" style="justify-content:space-between;margin-bottom:10px"><span class="mut">Revisión automática cada 15 minutos · última: ${last}</span><button class="b" onclick="A.hrun()">🔄 Revisar ahora</button></div>
 <div class="k"><div><span class="mut">Estado general</span><b style="color:${OV[ov][1]};font-size:18px">${OV[ov][0]}</b></div><div><span class="mut">Servicios OK</span><b>${core.filter(x=>x.status==='ok').length} / ${core.length}</b></div><div><span class="mut">Errores de la app por revisar</span><b>${T.e.filter(x=>x.status==='new').length}</b></div><div><span class="mut">Movimiento</span><b style="font-size:14px">${E(st('viajes'))}</b></div></div>
 <div class="card"><h3>Servicios</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px">${H.map(x=>`<div style="display:flex;align-items:flex-start;border:1px solid var(--br);border-radius:10px;padding:9px 10px">${dot(x.status)}<div><b style="font-size:14px">${E(x.label)}</b><div class="mut" style="font-size:12px">${E(x.detail||'')}</div>${x.status!=='ok'?`<div class="mut" style="font-size:11px">Desde ${fd(x.changed_at)}</div>`:''}</div></div>`).join('')||'<p class="mut">Aún no hay revisiones. Toca «Revisar ahora».</p>'}</div>
 <p class="mut">Claude, ChatGPT y Gmail se conectan en el siguiente paso (diagnóstico con IA, avisos al correo y arreglos con tu autorización).</p></div>

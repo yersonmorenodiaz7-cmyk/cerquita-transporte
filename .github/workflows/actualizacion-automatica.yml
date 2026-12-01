@@ -1,0 +1,30 @@
+# Envía los cambios de App.js a los celulares sin reinstalar (actualización automática de Expo).
+# Solo funciona cuando la app ya tiene expo-updates y existe el secreto EXPO_TOKEN en GitHub.
+name: Actualización automática
+on:
+  push:
+    branches: [main]
+    paths: ["App.js", "assets/**"]
+  workflow_dispatch:
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: ¿Está lista la actualización automática?
+        id: listo
+        run: |
+          if [ -n "$EXPO_TOKEN" ] && grep -q '"expo-updates"' package.json; then echo "si=1" >> "$GITHUB_OUTPUT"; else echo "Aún no está configurada (falta expo-updates o EXPO_TOKEN). No se hace nada."; fi
+      - uses: actions/setup-node@v4
+        if: steps.listo.outputs.si == '1'
+        with: { node-version: 20, cache: npm }
+      - uses: expo/expo-github-action@v8
+        if: steps.listo.outputs.si == '1'
+        with: { eas-version: latest, token: "${{ secrets.EXPO_TOKEN }}" }
+      - if: steps.listo.outputs.si == '1'
+        run: npm ci
+      - name: Publicar actualización
+        if: steps.listo.outputs.si == '1'
+        run: eas update --channel production --message "${{ github.event.head_commit.message || 'Actualización' }}" --non-interactive
