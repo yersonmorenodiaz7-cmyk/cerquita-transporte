@@ -507,7 +507,9 @@ function InfoSheet({ k, onClose, uid, rides, role }) {
       {k === 'contacts' && <Contacts />}
       {k === 'reclamos' && <MyClaims uid={uid} role={role} />}
       {k === 'help' && <View>
-        <Btn t="💬 Escribir a soporte por WhatsApp" color={C.d} onPress={() => supportWA()} />
+        <SupportChat uid={uid} role={role} />
+        <View style={{ height: 12 }} />
+        <Btn t="💬 Escribir a soporte por WhatsApp" color={C.d} ghost onPress={() => supportWA()} />
         <Mut>WhatsApp de soporte: 321 795 5639</Mut>
         <View style={{ height: 12 }} />
         <Mut>¿Tuviste un problema con un viaje (cobro, trato, seguridad, objeto olvidado)? Déjalo en Menú → Mis reclamos y sigue la respuesta allí.</Mut>
@@ -609,6 +611,47 @@ function Report({ uid, rideId, role, rides, startOpen, onSent }) {
       <Input placeholder="Cuéntanos qué pasó" value={txt} onChangeText={setTxt} multiline style={{ minHeight: 80, textAlignVertical: 'top' }} maxLength={500} />
       <View style={s.row}><Btn t="Enviar" small onPress={send} />{!startOpen && <Btn t="Cancelar" ghost small onPress={() => setOpen(false)} />}</View>
     </Card>
+  );
+}
+
+// ===== Soporte dentro de la app (conversación con CERQUITA) =====
+function SupportChat({ uid, role }) {
+  const [L, setL] = useState(null), [op, setOp] = useState(null), [M, setM] = useState([]), [txt, setTxt] = useState(''), [nuevo, setNuevo] = useState(false), [topic, setTopic] = useState('Uso de la app'), [busy, setBusy] = useState(false);
+  const TOP = role === 'd' ? ['Uso de la app', 'Recargas y saldo', 'Documentos', 'Mi cuenta', 'Otro'] : ['Uso de la app', 'Pagos', 'Mi cuenta', 'Promociones', 'Otro'];
+  const ST = { open: 'Esperando respuesta de soporte', pending_user: '💬 Soporte te respondió', resolved: 'Cerrada' };
+  const load = async () => { const { data } = await supabase.from('support_tickets').select('id,ticket_no,topic,status,updated_at').eq('user_id', uid).order('updated_at', { ascending: false }).limit(20); setL(data || []); };
+  const openT = async id => { setOp(id); const { data } = await supabase.from('support_messages').select('id,body,from_staff,created_at').eq('ticket_id', id).order('created_at'); setM(data || []); };
+  useEffect(() => { load(); }, []);
+  const send = async () => {
+    if (busy || !txt.trim()) return; setBusy(true);
+    if (nuevo) { const { data, error } = await supabase.rpc('support_open', { p_topic: topic, p_body: txt }); setBusy(false); if (error) return Alert.alert('CERQUITA', error.message); setTxt(''); setNuevo(false); await load(); openT(data); return; }
+    const { error } = await supabase.rpc('support_send', { p_ticket: op, p_body: txt }); setBusy(false); if (error) return Alert.alert('CERQUITA', error.message); setTxt(''); openT(op); load();
+  };
+  if (!L) return <ActivityIndicator style={{ margin: 20 }} />;
+  if (op) return (
+    <Card>
+      <T onPress={() => { setOp(null); load(); }}><Text style={{ color: C.p, fontWeight: '700', marginBottom: 8 }}>← Mis conversaciones</Text></T>
+      {M.map(x => <View key={x.id} style={{ alignSelf: x.from_staff ? 'flex-start' : 'flex-end', maxWidth: '85%', backgroundColor: x.from_staff ? '#e8f0ff' : '#e1f6ea', borderRadius: 12, padding: 9, marginBottom: 6 }}>
+        <Text>{x.body}</Text><Text style={{ fontSize: 11, color: C.mut }}>{x.from_staff ? 'Soporte CERQUITA' : 'Tú'} · {new Date(x.created_at).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' })}</Text>
+      </View>)}
+      <Input placeholder="Escribe tu mensaje" value={txt} onChangeText={setTxt} multiline style={{ minHeight: 60, textAlignVertical: 'top' }} maxLength={1000} />
+      <View style={s.row}><Btn t={busy ? 'Enviando…' : 'Enviar'} small onPress={send} /><Btn t="Actualizar" ghost small onPress={() => openT(op)} /></View>
+    </Card>
+  );
+  return (
+    <View>
+      {nuevo ? <Card>
+        <Text style={s.h}>Escribir a soporte</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>{TOP.map(k => <Chip key={k} t={k} on={topic === k} color={C.p} onPress={() => setTopic(k)} />)}</ScrollView>
+        <Input placeholder="¿En qué te ayudamos?" value={txt} onChangeText={setTxt} multiline style={{ minHeight: 80, textAlignVertical: 'top' }} maxLength={1000} />
+        <View style={s.row}><Btn t={busy ? 'Enviando…' : 'Enviar'} small onPress={send} /><Btn t="Cancelar" ghost small onPress={() => { setNuevo(false); setTxt(''); }} /></View>
+        <Mut>¿Un problema con un viaje (cobro, trato, seguridad)? Usa Menú → Mis reclamos.</Mut>
+      </Card> : <Btn t="✉️ Escribir a soporte desde la app" onPress={() => setNuevo(true)} />}
+      {L.map(x => <T key={x.id} onPress={() => openT(x.id)} style={{ borderWidth: 1, borderColor: C.br, borderRadius: 12, padding: 10, marginTop: 8 }}>
+        <Text style={{ fontWeight: '700' }}>#{x.ticket_no} · {x.topic}</Text>
+        <Text style={{ color: x.status === 'pending_user' ? C.d : C.mut, fontWeight: x.status === 'pending_user' ? '700' : '400', fontSize: 13 }}>{ST[x.status]}</Text>
+      </T>)}
+    </View>
   );
 }
 
