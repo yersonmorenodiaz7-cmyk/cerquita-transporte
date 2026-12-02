@@ -18,8 +18,7 @@
     ],
     "android": {
       "package": "co.cerquita.app",
-      
-            "permissions": [
+      "permissions": [
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.ACCESS_COARSE_LOCATION"
       ],
@@ -35,14 +34,12 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#1769ff"
       }
-       
     },
     "ios": {
       "bundleIdentifier": "co.cerquita.app",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "CERQUITA usa tu ubicación para conectar pasajeros y conductores cercanos."
       }
-
     },
     "icon": "./assets/icon.png",
     "splash": {
@@ -55,6 +52,13 @@
         "projectId": "6521e527-e080-4e9d-9e0e-b032f8eb536c"
       }
     },
-    "owner": "19821974"
+    "owner": "19821974",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/6521e527-e080-4e9d-9e0e-b032f8eb536c",
+      "fallbackToCacheTimeout": 0
+    }
   }
 }
