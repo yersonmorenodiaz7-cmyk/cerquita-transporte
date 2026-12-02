@@ -75,13 +75,19 @@ Deno.serve(async (req) => {
     return { service: "panel", label: "Panel administrador (web)", status: r.ok ? "ok" : "down", detail: r.ok ? `Publicado (${ms} ms)` : `Respondió ${r.status}`, ms };
   });
 
-  // 5. GitHub
+  // 5. GitHub (si hay token guardado, comprueba que sirva para guardar correcciones)
   await safe("github", "GitHub (código)", async () => {
-    const { r, ms } = await timed("https://api.github.com/repos/yersonmorenodiaz7-cmyk/cerquita-transporte/commits?per_page=1", { headers: { "User-Agent": "cerquita-salud" } });
+    const tk = (Deno.env.get("GITHUB_TOKEN") ?? "").trim();
+    const repo = "https://api.github.com/repos/yersonmorenodiaz7-cmyk/cerquita-transporte";
+    const { r, ms } = await timed(`${repo}/commits?per_page=1`, { headers: { "User-Agent": "cerquita-salud" } });
     if (!r.ok) return { service: "github", label: "GitHub (código)", status: "warn", detail: `GitHub respondió ${r.status}`, ms };
     const c = (await r.json())?.[0];
     const d = c?.commit?.committer?.date ? new Date(c.commit.committer.date).toLocaleString("es-CO", { timeZone: "America/Bogota", dateStyle: "short", timeStyle: "short" }) : "—";
-    return { service: "github", label: "GitHub (código)", status: "ok", detail: `Último cambio: ${d}`, ms };
+    if (!tk) return { service: "github", label: "GitHub (código)", status: "ok", detail: `Último cambio: ${d} · Falta el token para guardar correcciones`, ms };
+    const t2 = await timed(`${repo}/pulls?per_page=1`, { headers: { "User-Agent": "cerquita-salud", Authorization: `Bearer ${tk}`, Accept: "application/vnd.github+json" } });
+    if (t2.r.status === 401) return { service: "github", label: "GitHub (código)", status: "warn", detail: "El token de GitHub no sirve (vencido o mal pegado). Mira «Claves y vencimientos»", ms };
+    if (t2.r.status === 403 || t2.r.status === 404) return { service: "github", label: "GitHub (código)", status: "warn", detail: "El token de GitHub no tiene permiso sobre el repositorio (revisa Contents y Pull requests)", ms };
+    return { service: "github", label: "GitHub (código)", status: t2.r.ok ? "ok" : "warn", detail: t2.r.ok ? `Token de GitHub válido · último cambio: ${d}` : `Token: GitHub respondió ${t2.r.status}`, ms };
   });
 
   // 6. Cerquita Domicilios (cupones cruzados)
