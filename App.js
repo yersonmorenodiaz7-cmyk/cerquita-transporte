@@ -278,7 +278,7 @@ function Main({ user }) {
         pay = (await q(supabase.from('payments').select('amount,discount_amount,status,method').eq('ride_id', ride.id).maybeSingle())) || null;
       }
     }
-    let req = [], mo = [], cur = null, dh = [], plan = null, docs = [], wallet = [];
+    let req = [], mo = [], cur = null, dh = [], dtrips = [], plan = null, docs = [], wallet = [];
     if (drv) {
       if (drv.online && drv.status === 'approved') req = ((await q(supabase.from('rides').select('*').eq('status', 'searching').eq('category', drv.category).order('created_at', { ascending: false }))) || []).filter(r => r.passenger_id !== uid);
       mo = (await q(supabase.from('offers').select('ride_id,price,status,expires_at').eq('driver_id', drv.id).order('created_at', { ascending: false }))) || [];
@@ -286,10 +286,11 @@ function Main({ user }) {
       docs = (await q(supabase.from('driver_documents').select('doc_type,status,created_at,detected_plate').eq('driver_id', drv.id).order('created_at'))) || [];
       cur = ((await q(supabase.from('rides').select('*,payments(commission_amount,discount_amount)').eq('driver_id', drv.id).in('status', ['accepted', 'arrived', 'ongoing']).limit(1))) || [])[0] || null;
       dh = (await q(supabase.from('payments').select('amount,commission_amount,rides!inner(driver_id,status)').eq('rides.driver_id', drv.id).eq('rides.status', 'completed').limit(100))) || [];
+      dtrips = (await q(supabase.from('rides').select('*').eq('driver_id', drv.id).eq('status', 'completed').order('created_at', { ascending: false }).limit(20))) || [];
       plan = ((await q(supabase.from('driver_subscriptions').select('ends_at,plans(name,commission_pct)').eq('driver_id', drv.id).gt('ends_at', new Date().toISOString()).order('ends_at', { ascending: false }).limit(1))) || [])[0] || null;
     }
     const susp = (await q(supabase.rpc('my_suspension'))) || null;
-    setD({ drv, ride, offers, pd, loc, req, mo, cur, dh, plan, rides, pay, docs, wallet, seen, susp });
+    setD({ drv, ride, offers, pd, loc, req, mo, cur, dh, dtrips, plan, rides, pay, docs, wallet, seen, susp });
   }, [uid]);
 
   useEffect(() => {
@@ -374,7 +375,7 @@ function Main({ user }) {
         <T onPress={() => setMenuOpen(true)} accessibilityLabel="Abrir menú" style={s.burger}><Text style={{ fontSize: 22, color: C.fg }}>☰</Text></T>
       </View>
       <SideMenu open={menuOpen} onClose={() => setMenuOpen(false)} name={B.p?.full_name} role={role} staff={staff} go={go} />
-      <InfoSheet k={sheet} onClose={() => setSheet(null)} uid={uid} rides={D.rides || []} role={role} />
+      <InfoSheet k={sheet} onClose={() => setSheet(null)} uid={uid} rides={role === 'd' ? (D.dtrips || []) : (D.rides || [])} role={role} />
       {role === 'p' && <Passenger {...props} />}
       {role === 'd' && <Driver {...props} />}
       {role === 'a' && <ScrollView contentContainerStyle={{ padding: 12 }}><Card><Text style={s.h}>Administración</Text><Mut>El panel de administración (conductores, tarifas, viajes y alertas) está en la versión web.</Mut><Btn t="Abrir panel web" color="#6d4aff" onPress={() => Linking.openURL(WEB + 'admin.html')} style={{ marginTop: 10 }} /></Card></ScrollView>}
@@ -396,7 +397,7 @@ function SideMenu({ open, onClose, name, role, staff, go }) {
               <View style={{ flex: 1 }}><Text style={{ fontWeight: '800', fontSize: 17 }} numberOfLines={1}>{name || 'Mi cuenta'}</Text><Mut>{role === 'd' ? 'Modo conductor' : 'Modo pasajero'}</Mut></View>
             </View>
             {it('🏙️', 'Ciudad', 'city')}
-            {it('🕘', 'Historial de viajes', 'history')}
+            {it('🕘', 'Mis viajes', 'history')}
             {it('🛡️', 'Seguridad', 'safety')}
             {it('👥', 'Contactos de confianza', 'contacts')}
             {it('🏷️', 'Códigos de descuento', 'promo')}
@@ -510,7 +511,7 @@ function StoreCoupons({ role }) {
 }
 
 function InfoSheet({ k, onClose, uid, rides, role }) {
-  const T_ = { cupones: 'Cupones de comercios', city: 'Ciudad', history: 'Historial de viajes', safety: 'Seguridad', contacts: 'Contactos de confianza', help: 'Ayuda y soporte', reclamos: 'Mis reclamos' };
+  const T_ = { cupones: 'Cupones de comercios', city: 'Ciudad', history: 'Mis viajes', safety: 'Seguridad', contacts: 'Contactos de confianza', help: 'Ayuda y soporte', reclamos: 'Mis reclamos' };
   return (
     <Sheet open={!!k} onClose={onClose} title={T_[k] || ''}>
       {k === 'cupones' && <StoreCoupons role={role} />}
@@ -1165,7 +1166,6 @@ function Passenger({ uid, cfg, cats, D, refresh }) {
             <Btn t={busy ? 'Enviando…' : 'Proponer mi precio'} onPress={request} />
           </Card>
         )}
-        {!r && <History rides={D.rides} />}
         {r && r.status === 'searching' && (
           <Card>
             <View style={s.row}>
