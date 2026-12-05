@@ -20,11 +20,12 @@ jobs:
       - uses: actions/setup-node@v4
         if: steps.listo.outputs.si == '1'
         with: { node-version: 20, cache: npm }
-      - uses: expo/expo-github-action@v8
+      - name: Instalar eas-cli
         if: steps.listo.outputs.si == '1'
-        with: { eas-version: latest, token: "${{ secrets.EXPO_TOKEN }}" }
-      - if: steps.listo.outputs.si == '1'
-        run: npm ci
+        run: npm install -g eas-cli
+      - name: Instalar dependencias
+        if: steps.listo.outputs.si == '1'
+        run: npm ci || npm install --no-audit --no-fund
       - name: Publicar actualización
         if: steps.listo.outputs.si == '1'
         run: eas update --channel production --message "${{ github.event.head_commit.message || 'Actualización' }}" --non-interactive
