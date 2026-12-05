@@ -119,16 +119,23 @@ async fdec(id,d){const f=(S.D.salud?.f||[]).find(x=>x.id===id);if(!f)return;
   else{if(d==='aprobar'&&f.action_key==='revisar_recargas_wompi'){const w=await sb.functions.invoke('wompi-sync');if(w.error)return toast('Wompi: '+w.error.message)}
     ({error}=await sb.rpc('admin_finding_decide',{p_id:id,p_decision:d}))}
   if(error)return toast(error.message);toast(d==='aprobar'?'Arreglo aplicado. El revisor verificará que funcione':d==='deshacer'?'Arreglo deshecho':'Arreglo rechazado');load('salud')},
-async vsetup(){const g=i=>document.getElementById(i),a=g('vp1').value,b=g('vp2').value;
+async vstart(){const g=i=>document.getElementById(i).value,a=g('vp1'),b=g('vp2');
  if(a.length<12)return toast('La clave maestra debe tener mínimo 12 caracteres');
  if(a!==b)return toast('Las dos claves no son iguales');
- if(!g('vok').checked)return toast('Marca la casilla: confirma que anotaste la clave en papel');
- try{const salt=crypto.getRandomValues(new Uint8Array(16)),k=await VC.key(a,salt),ver=await VC.seal(k,{ok:'cerquita'});
-  const{error}=await sb.rpc('vault_setup',{p_salt:VC.b64(salt),p_verifier:ver});if(error)return toast(error.message);
-  await load('boveda');VT.key=k;await vdec();vtouch();R();toast('Bóveda creada y abierta')}catch(e){toast('No se pudo crear: '+e.message)}},
+ try{const dek=await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt','decrypt']),code=vcode(),wm=await vwrapKey(dek,a),wr=await vwrapKey(dek,vnorm(code));
+  VT.pend={mode:'setup',dek,code,salt:wm.salt,wrap_m:wm.wrap,salt_r:wr.salt,wrap_r:wr.wrap};R()}catch(e){toast('No se pudo crear: '+e.message)}},
+async vfinish(){const P=VT.pend;if(!P)return;if(!document.getElementById('vok2').checked)return toast('Marca la casilla: confirma que anotaste todo en papel');
+ const{error}=await sb.rpc(P.mode==='setup'?'vault_setup':'vault_rewrap',{p_salt:P.salt,p_wrap_m:P.wrap_m,p_salt_r:P.salt_r,p_wrap_r:P.wrap_r});if(error)return toast(error.message);
+ VT.key=P.dek;VT.pend=null;VT.rec=false;await load('boveda');await vdec();vtouch();R();toast('Listo. Bóveda abierta')},
+vabort(){VT.pend=null;VT.rec=false;R()},vrec(on){VT.rec=on;R()},
 async vopen(){const pw=document.getElementById('vp').value,m=S.D.boveda;if(!pw)return toast('Escribe tu clave maestra');
- try{const k=await VC.key(pw,VC.unb64(m.salt));try{await VC.open(k,m.verifier)}catch(e){return toast('Clave incorrecta')}
-  VT.key=k;await vdec();vtouch();R()}catch(e){toast('No se pudo abrir: '+e.message)}},
+ let dek;try{dek=await vunwrap(pw,m.salt,m.wrap_m)}catch(e){return toast('Clave incorrecta')}
+ VT.key=dek;await vdec();vtouch();R()},
+async vrecover(){const g=i=>document.getElementById(i).value,code=vnorm(g('vr')),a=g('vr1'),b=g('vr2'),m=S.D.boveda;
+ if(code.length!==20)return toast('El código de recuperación tiene 20 letras y números');if(a.length<12)return toast('La clave nueva debe tener mínimo 12 caracteres');if(a!==b)return toast('Las dos claves nuevas no son iguales');
+ let dek;try{dek=await vunwrap(code,m.salt_r,m.wrap_r)}catch(e){return toast('Código de recuperación incorrecto')}
+ try{const c2=vcode(),wm=await vwrapKey(dek,a),wr=await vwrapKey(dek,vnorm(c2));VT.pend={mode:'rewrap',dek,code:c2,salt:wm.salt,wrap_m:wm.wrap,salt_r:wr.salt,wrap_r:wr.wrap};VT.rec=false;R()}catch(e){toast('No se pudo: '+e.message)}},
+async vnewcode(){if(!VT.key)return;const m=S.D.boveda,c2=vcode(),wr=await vwrapKey(VT.key,vnorm(c2));VT.pend={mode:'rewrap',dek:VT.key,code:c2,salt:m.salt,wrap_m:m.wrap_m,salt_r:wr.salt,wrap_r:wr.wrap};VT.chg=false;VT.edit=null;R()},
 vlock(auto){vlockQ();if(S.sec==='boveda')R();if(auto)toast('Bóveda cerrada por inactividad')},
 vnew(){VT.edit='new';VT.chg=false;R()},vedit(id){VT.edit=id;VT.chg=false;R()},vcancel(){VT.edit=null;VT.chg=false;R()},
 vshow(id,f){VT.shown[id+f]=!VT.shown[id+f];R()},
@@ -141,11 +148,9 @@ async vdel(id){if(!confirm('¿Eliminar esta ficha? No se puede deshacer.'))retur
 async vseed(){if(!VT.key)return;const have=VT.items.map(x=>x.svc);for(const n of VS){if(have.includes(n))continue;const c=await VC.seal(VT.key,{svc:n,user:'',pass:'',token:'',url:'',exp:'',notes:''}),{error}=await sb.rpc('vault_save',{p_id:null,p_cipher:c});if(error)return toast(error.message)}
  await load('boveda');await vdec();R();toast('Fichas creadas. Ábrelas con Editar y llénalas')},
 vchgForm(){VT.chg=!VT.chg;VT.edit=null;R()},
-async vchange(){const g=i=>document.getElementById(i).value,a=g('vn1'),b=g('vn2');if(a.length<12)return toast('La clave nueva debe tener mínimo 12 caracteres');if(a!==b)return toast('Las dos claves nuevas no son iguales');
- try{const salt=crypto.getRandomValues(new Uint8Array(16)),k=await VC.key(a,salt),ver=await VC.seal(k,{ok:'cerquita'}),items=[];
-  for(const it of VT.items){const{id,upd,...o}=it;items.push({id,cipher:await VC.seal(k,o)})}
-  const{error}=await sb.rpc('vault_rekey',{p_salt:VC.b64(salt),p_verifier:ver,p_items:items});if(error)return toast(error.message);
-  VT.key=k;VT.chg=false;await load('boveda');await vdec();vtouch();R();toast('Clave maestra cambiada. Anótala en papel')}catch(e){toast('No se pudo cambiar: '+e.message)}},
+async vchange(){const g=i=>document.getElementById(i).value,a=g('vn1'),b=g('vn2'),m=S.D.boveda;if(a.length<12)return toast('La clave nueva debe tener mínimo 12 caracteres');if(a!==b)return toast('Las dos claves nuevas no son iguales');
+ try{const wm=await vwrapKey(VT.key,a),{error}=await sb.rpc('vault_rewrap',{p_salt:wm.salt,p_wrap_m:wm.wrap,p_salt_r:m.salt_r,p_wrap_r:m.wrap_r});if(error)return toast(error.message);
+  VT.chg=false;await load('boveda');R();toast('Clave maestra cambiada. Anótala en papel')}catch(e){toast('No se pudo cambiar: '+e.message)}},
 async psave(){const g=i=>document.getElementById(i),{error}=await sb.rpc('admin_play_save',{p_version:g('pl_v').value,p_sent:g('pl_d').value||null,p_status:g('pl_s').value,p_testers:parseInt(g('pl_t').value||'0',10)||0,p_notes:g('pl_n').value});if(error)return toast(error.message);toast('Guardado');load('salud')},
 async ksave(k){const g=i=>document.getElementById(i+'_'+k),d=g('kd'),{error}=await sb.rpc('admin_key_save',{p_key:k,p_email:g('ke')?g('ke').value:'',p_notes:g('kn').value,p_date:d&&d.value?d.value:null});if(error)return toast(error.message);toast('Guardado');load('salud')},
 mcity(v){MP.city=v;try{localStorage.setItem('mp_city',v)}catch(e){}if(MM){const c=cityC(v);if(c){MM.map.flyTo([c[1],c[2]],13)}else MM.fit=false;mapDraw()}},
@@ -237,7 +242,7 @@ function playDays(){const p=S.play;return p&&p.sent_on?Math.floor((Date.now()-ne
 function playAlerts(){const p=S.play;if(!p)return[];const d=playDays();if(p.status==='rechazada')return[{r:1,d}];if(p.status==='revision'&&d!==null&&d>=7)return[{r:0,d}];return[]}
 function playBanner(){const L=playAlerts();if(!L.length)return'';const a=L[0];
  return`<div style="background:${a.r?'#fde8ea':'#fff4d6'};border:2px solid ${a.r?'#d92d3a':'#e8a317'};border-radius:12px;padding:10px 14px;margin-bottom:10px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><span>${a.r?'🔴':'⚠️'} <b>Google Play:</b> ${a.r?'la versión '+E(S.play.version||'')+' fue <b>rechazada</b>. Revisa el correo de Google y la consola.':'la versión '+E(S.play.version||'')+' lleva <b>'+a.d+' días en revisión</b>. Entra a revisar el estado.'}</span><button class="b s" onclick="A.go('salud')">Ver tarjeta</button></div>`}
-const VT={key:null,items:[],edit:null,chg:false,shown:{},t:null};
+const VT={key:null,items:[],edit:null,chg:false,rec:false,pend:null,shown:{},t:null};
 const VS=['GitHub','Vercel','Gmail','Supabase','Expo','Google Play Console','Administrador del panel'];
 const VC={enc:new TextEncoder(),dec:new TextDecoder(),
  b64(a){let s='';new Uint8Array(a).forEach(x=>s+=String.fromCharCode(x));return btoa(s)},
@@ -245,8 +250,14 @@ const VC={enc:new TextEncoder(),dec:new TextDecoder(),
  async key(pw,salt){const m=await crypto.subtle.importKey('raw',VC.enc.encode(pw),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},m,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])},
  async seal(k,obj){const iv=crypto.getRandomValues(new Uint8Array(12)),ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},k,VC.enc.encode(JSON.stringify(obj))),o=new Uint8Array(12+ct.byteLength);o.set(iv);o.set(new Uint8Array(ct),12);return VC.b64(o)},
  async open(k,s){const o=VC.unb64(s),pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:o.slice(0,12)},k,o.slice(12));return JSON.parse(VC.dec.decode(pt))}};
+const RCH='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function vcode(){const b=crypto.getRandomValues(new Uint8Array(20));let s='';b.forEach(x=>s+=RCH[x&31]);return s.match(/.{4}/g).join('-')}
+const vnorm=c=>String(c||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+async function vwrapKey(dek,secret){const salt=crypto.getRandomValues(new Uint8Array(16)),k=await VC.key(secret,salt),raw=await crypto.subtle.exportKey('raw',dek);return{salt:VC.b64(salt),wrap:await VC.seal(k,{k:VC.b64(raw)})}}
+async function vunwrap(secret,salt,wrap){const k=await VC.key(secret,VC.unb64(salt)),o=await VC.open(k,wrap);return crypto.subtle.importKey('raw',VC.unb64(o.k),{name:'AES-GCM'},true,['encrypt','decrypt'])}
+const EYE=id=>`<button class="b s" type="button" aria-label="Ver u ocultar" onclick="const i=document.getElementById('${id}');i.type=i.type==='password'?'text':'password'">👁</button>`;
 function vtouch(){if(!VT.key)return;clearTimeout(VT.t);VT.t=setTimeout(()=>A.vlock(true),300000)}
-function vlockQ(){VT.key=null;VT.items=[];VT.edit=null;VT.chg=false;VT.shown={};clearTimeout(VT.t)}
+function vlockQ(){VT.key=null;VT.items=[];VT.edit=null;VT.chg=false;VT.rec=false;VT.pend=null;VT.shown={};clearTimeout(VT.t)}
 async function vdec(){const out=[];for(const r of (S.D.bovedaRows||[])){try{const o=await VC.open(VT.key,r.cipher);out.push({id:r.id,upd:r.updated_at,...o})}catch(e){}}VT.items=out.sort((a,b)=>(a.svc||'').localeCompare(b.svc||''))}
 ['click','keydown'].forEach(e=>document.addEventListener(e,vtouch,true));
 function vForm(it){const n=it||{svc:'',user:'',pass:'',token:'',url:'',exp:'',notes:''},f=(id,l,v,ex)=>`<div style="margin-top:8px"><div class="mut">${l}</div>${ex||`<input id="vf_${id}" value="${E(v||'')}" autocomplete="off" style="width:100%;box-sizing:border-box">`}</div>`;
@@ -267,19 +278,31 @@ function vItem(it){const row=(f,l,secret)=>{if(!it[f])return'';const sh=VT.shown
  ${!it.user&&!it.pass&&!it.token&&!it.url&&!it.notes?'<p class="mut" style="margin:6px 0 0">Ficha vacía. Pulsa Editar para llenarla.</p>':''}
  <div class="row" style="margin-top:10px"><button class="b s" onclick="A.vedit('${it.id}')">Editar</button><button class="b s r" onclick="A.vdel('${it.id}')">Eliminar</button></div></div>`}
 function vBoveda(){if(lv()<3)return'<p class="mut">Solo el administrador puede ver esta sección.</p>';const m=S.D.boveda;if(m===undefined)return'<p class="mut">Cargando…</p>';
+ const pw=(id,ph)=>`<div class="row" style="margin-bottom:8px"><input id="${id}" type="password" placeholder="${ph}" autocomplete="new-password" style="flex:1;box-sizing:border-box">${EYE(id)}</div>`;
+ const P=VT.pend;
+ if(P)return`<div class="card" style="max-width:560px"><h3>🧾 Tu código de recuperación</h3><p class="mut" style="margin:4px 0 10px">Se muestra <b>una sola vez</b>. Anótalo en papel. Si olvidas la clave maestra, con este código abres la bóveda y pones una clave nueva.</p>
+ <div style="background:#fff4d6;border:1px solid #e8a317;border-radius:10px;padding:14px;text-align:center;font-family:monospace;font-size:20px;letter-spacing:2px;margin-bottom:10px;user-select:all">${E(P.code)}</div>
+ <div class="mut" style="margin-bottom:10px">Guárdalo aparte de la clave maestra. Quien tenga el código puede abrir la bóveda.</div>
+ <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:10px"><input type="checkbox" id="vok2" style="margin-top:3px"><span>Ya anoté ${P.mode==='setup'?'la clave maestra y ':''}este código en papel.</span></label>
+ <div class="row"><button class="b g" onclick="A.vfinish()">Entendido, ${P.mode==='setup'?'abrir bóveda':'guardar y abrir'}</button><button class="b s" onclick="A.vabort()">Cancelar</button></div></div>`;
  if(!m)return`<div class="card" style="max-width:560px"><h3>🔐 Crear la bóveda</h3><p class="mut" style="margin:4px 0 10px">Aquí guardas contraseñas, tokens y correos. Todo se <b>cifra en este navegador</b> antes de guardarse: la base de datos solo ve texto ilegible, y nadie (ni Claude) puede leerlo sin tu clave maestra.</p>
- <div style="background:#fff4d6;border:1px solid #e8a317;border-radius:10px;padding:8px 12px;margin-bottom:10px"><b>Si olvidas la clave maestra, no se puede recuperar nada.</b> Escríbela en papel y guárdala en un lugar seguro, aparte del celular. No la uses en ningún otro sitio.</div>
- <div class="mut">Clave maestra (mínimo 12 caracteres; una frase larga sirve)</div><input id="vp1" type="password" autocomplete="new-password" style="width:100%;box-sizing:border-box;margin-bottom:8px">
- <div class="mut">Repite la clave maestra</div><input id="vp2" type="password" autocomplete="new-password" style="width:100%;box-sizing:border-box;margin-bottom:10px">
- <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:10px"><input type="checkbox" id="vok" style="margin-top:3px"><span>Ya anoté mi clave maestra en papel y entiendo que no se puede recuperar.</span></label>
- <button class="b g" onclick="A.vsetup()">Crear bóveda</button></div>`;
- if(!VT.key)return`<div class="card" style="max-width:480px"><div class="row"><span style="font-size:22px">🔒</span><div><b style="font-size:16px">Bóveda de accesos</b><div class="mut">Solo el administrador</div></div></div>
- <div class="mut" style="margin:12px 0 6px">Escribe tu clave maestra para abrirla.</div><input id="vp" type="password" autocomplete="off" onkeydown="if(event.key==='Enter')A.vopen()" style="width:100%;box-sizing:border-box;margin-bottom:10px">
- <button class="b g" onclick="A.vopen()">Abrir bóveda</button><p class="mut" style="margin:10px 0 0">Se cierra sola a los 5 minutos sin actividad y cuando sales de esta sección.</p></div>`;
+ <div style="background:#fff4d6;border:1px solid #e8a317;border-radius:10px;padding:8px 12px;margin-bottom:10px"><b>Si olvidas la clave maestra y el código de recuperación, no se puede recuperar nada.</b> Al crear la bóveda te daré un código: anótalo en papel junto con la clave.</div>
+ <div class="mut">Clave maestra (mínimo 12 caracteres; una frase larga sirve)</div>${pw('vp1','Clave maestra')}
+ <div class="mut">Repite la clave maestra</div>${pw('vp2','Repite la clave maestra')}
+ <button class="b g" onclick="A.vstart()">Crear bóveda</button></div>`;
+ if(!VT.key){if(VT.rec)return`<div class="card" style="max-width:480px"><b style="font-size:16px">Recuperar con el código</b><p class="mut" style="margin:6px 0 10px">Escribe el código de recuperación que anotaste y elige una clave maestra nueva. Después se genera un código nuevo.</p>
+  <div class="mut">Código de recuperación</div><input id="vr" autocomplete="off" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" style="width:100%;box-sizing:border-box;margin-bottom:8px;font-family:monospace">
+  <div class="mut">Clave maestra nueva</div>${pw('vr1','Clave nueva (mínimo 12)')}<div class="mut">Repite la clave nueva</div>${pw('vr2','Repite la clave nueva')}
+  <div class="row"><button class="b g" onclick="A.vrecover()">Recuperar bóveda</button><button class="b s" onclick="A.vrec(false)">Volver</button></div></div>`;
+  return`<div class="card" style="max-width:480px"><div class="row"><span style="font-size:22px">🔒</span><div><b style="font-size:16px">Bóveda de accesos</b><div class="mut">Solo el administrador</div></div></div>
+  <div class="mut" style="margin:12px 0 6px">Escribe tu clave maestra para abrirla.</div><div class="row" style="margin-bottom:10px"><input id="vp" type="password" autocomplete="off" onkeydown="if(event.key==='Enter')A.vopen()" style="flex:1;box-sizing:border-box">${EYE('vp')}</div>
+  <button class="b g" onclick="A.vopen()">Abrir bóveda</button>
+  <p style="margin:12px 0 0"><a href="#" onclick="A.vrec(true);return false" style="color:var(--acc);font-weight:600">¿Olvidaste la clave? Usar mi código de recuperación</a></p>
+  <p class="mut" style="margin:8px 0 0">Se cierra sola a los 5 minutos sin actividad y cuando sales de esta sección.</p></div>`}
  const bad=(S.D.bovedaRows||[]).length-VT.items.length;
- return`<div class="row" style="justify-content:space-between;flex-wrap:wrap;margin-bottom:10px"><span>${pill('Abierta · se cierra a los 5 min sin actividad','ok')}</span><span class="row" style="flex-wrap:wrap"><button class="b s g" onclick="A.vnew()">+ Agregar acceso</button>${VT.items.length?'':`<button class="b s" onclick="A.vseed()">Crear las 7 fichas</button>`}<button class="b s" onclick="A.vchgForm()">Cambiar clave maestra</button><button class="b s r" onclick="A.vlock()">🔒 Cerrar ahora</button></span></div>
- ${bad>0?`<div style="background:#fde8ea;border:1px solid #d92d3a;border-radius:10px;padding:8px 12px;margin-bottom:10px">${bad} ficha(s) no se pudieron descifrar con esta clave.</div>`:''}
- ${VT.chg?`<div class="card" style="border:2px solid var(--acc)"><h3>Cambiar clave maestra</h3><p class="mut" style="margin:0 0 8px">Se vuelven a cifrar todas las fichas con la clave nueva. Anótala en papel antes de guardar.</p><input id="vn1" type="password" placeholder="Clave nueva (mínimo 12)" autocomplete="new-password" style="width:100%;box-sizing:border-box;margin-bottom:8px"><input id="vn2" type="password" placeholder="Repite la clave nueva" autocomplete="new-password" style="width:100%;box-sizing:border-box;margin-bottom:8px"><div class="row"><button class="b s g" onclick="A.vchange()">Cambiar clave</button><button class="b s" onclick="A.vcancel()">Cancelar</button></div></div>`:''}
+ return`<div class="row" style="justify-content:space-between;flex-wrap:wrap;margin-bottom:10px"><span>${pill('Abierta · se cierra a los 5 min sin actividad','ok')}</span><span class="row" style="flex-wrap:wrap"><button class="b s g" onclick="A.vnew()">+ Agregar acceso</button>${VT.items.length?'':`<button class="b s" onclick="A.vseed()">Crear las 7 fichas</button>`}<button class="b s" onclick="A.vchgForm()">Cambiar clave maestra</button><button class="b s" onclick="A.vnewcode()">Nuevo código de recuperación</button><button class="b s r" onclick="A.vlock()">🔒 Cerrar ahora</button></span></div>
+ ${bad>0?`<div style="background:#fde8ea;border:1px solid #d92d3a;border-radius:10px;padding:8px 12px;margin-bottom:10px">${bad} ficha(s) no se pudieron descifrar.</div>`:''}
+ ${VT.chg?`<div class="card" style="border:2px solid var(--acc)"><h3>Cambiar clave maestra</h3><p class="mut" style="margin:0 0 8px">Tus fichas no se tocan. Anota la clave nueva en papel antes de guardar.</p>${pw('vn1','Clave nueva (mínimo 12)')}${pw('vn2','Repite la clave nueva')}<div class="row"><button class="b s g" onclick="A.vchange()">Cambiar clave</button><button class="b s" onclick="A.vcancel()">Cancelar</button></div></div>`:''}
  ${VT.edit==='new'?vForm(null):''}
  ${VT.items.map(it=>VT.edit===it.id?vForm(it):vItem(it)).join('')||(VT.edit==='new'?'':'<p class="mut">Aún no hay fichas. Pulsa «Crear las 7 fichas» o «Agregar acceso».</p>')}
  <p class="mut">Consejo: no pegues aquí las claves que usa el Revisor; esas van en los secretos de Supabase. Esta bóveda es tu libreta segura.</p>`}
