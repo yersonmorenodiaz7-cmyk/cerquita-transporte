@@ -48,7 +48,7 @@ const RS={searching:'Buscando',accepted:'En camino',arrived:'Llegó',ongoing:'En
 const DS={pending:'Pendiente',approved:'Aprobado',rejected:'Rechazado',suspended:'Suspendido'};
 const PS={pending:'Pendiente',paid:'Pagado',failed:'Fallido',cancelled:'Cancelado'};
 const CS={open:'Abierto',in_review:'En revisión',resolved:'Resuelto'};
-const NAV=[['resumen','Resumen','▦'],['mapa','Mapa en vivo','🗺️'],['salud','Salud del sistema','🩺'],['conductores','Conductores','🚗'],['viajes','Viajes','🧭'],['pagos','Pagos','💳'],['billeteras','Billeteras','👛'],['planes','Planes conductores','⭐'],['promociones','Promociones','🏷️'],['usuarios','Usuarios','👥'],['reclamaciones','Quejas y reclamos','📝'],['soporte','Soporte','💬'],['sos','Alertas SOS','🆘'],['suspensiones','Alertas y suspensiones','⛔'],['notificaciones','Notificaciones','🔔'],['tarifas','Tarifas y zonas','⚙️'],['auditoria','Auditoría','📜'],['programador','Programador','🛠️']];
+const NAV=[['resumen','Resumen','▦'],['mapa','Mapa en vivo','🗺️'],['salud','Salud del sistema','🩺'],['conductores','Conductores','🚗'],['viajes','Viajes','🧭'],['pagos','Pagos','💳'],['billeteras','Billeteras','👛'],['planes','Planes conductores','⭐'],['promociones','Promociones','🏷️'],['usuarios','Usuarios','👥'],['reclamaciones','Quejas y reclamos','📝'],['soporte','Soporte','💬'],['sos','Alertas SOS','🆘'],['suspensiones','Alertas y suspensiones','⛔'],['notificaciones','Notificaciones','🔔'],['tarifas','Tarifas y zonas','⚙️'],['boveda','Bóveda de accesos','🔐'],['auditoria','Auditoría','📜'],['programador','Programador','🛠️']];
 let S={u:null,p:null,sec:'resumen',D:{},f:{},badge:{},csv:null,mode:'in',em:'',pw:''};
 function toast(x){const t=document.getElementById('t');t.textContent=x;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',4500)}
 const q=async p=>{const{data,error}=await p;if(error){toast(error.message);return undefined}return data};
@@ -73,6 +73,7 @@ async function load(sec){
   if(sec==='usuarios')D.usuarios=await q(sb.from('profiles').select('*').order('created_at',{ascending:false}).limit(300))||[];
   if(sec==='reclamaciones')D.reclamaciones=await q(sb.from('claims').select('*,rep:profiles!claims_user_id_fkey(full_name,email,phone),contra:profiles!claims_against_user_fkey(full_name,email,phone),rides(origin_name,dest_name,agreed_fare,offered_fare,reference_fare,distance_km,created_at,status,promo_code,drivers(display_name,rating_avg))').order('created_at',{ascending:false}).limit(300))||[];
   if(sec==='salud'){const[h,e,r,f]=await Promise.all([q(sb.from('health_status').select('*').order('service')),q(sb.from('app_errors').select('*').neq('status','fixed').order('last_seen',{ascending:false}).limit(50)),q(sb.from('health_runs').select('ran_at,overall,manual').order('id',{ascending:false}).limit(24)),q(sb.from('findings').select('*').order('updated_at',{ascending:false}).limit(40))]);D.salud={h:h||[],e:e||[],r:r||[],f:f||[]}}
+  if(sec==='boveda'&&lv()>=3){const mm=await q(sb.from('vault_meta').select('*')),rr=await q(sb.from('vault_items').select('id,cipher,updated_at'));D.boveda=mm===undefined?undefined:(mm[0]||null);D.bovedaRows=rr||[]}
   if(sec==='soporte')D.soporte=await q(sb.from('support_tickets').select('*,profiles(full_name,email,phone),support_messages(body,from_staff,created_at)').order('updated_at',{ascending:false}).limit(200))||[];
   if(sec==='suspensiones'){const[p,d]=await Promise.all([q(sb.rpc('admin_cancel_alerts')),q(sb.rpc('admin_driver_alerts'))]);D.suspensiones={p:p||[],d:d||[]}}
   if(sec==='sos')D.sos=await q(sb.from('sos_alerts').select('*,profiles(full_name,email,phone)').order('created_at',{ascending:false}).limit(100))||[];
@@ -98,8 +99,8 @@ async suspD(id){const h=document.getElementById('dd_'+id).value,hours=h==='null'
   const{error}=await sb.rpc('admin_suspend_driver',{p_driver:id,p_hours:hours,p_reason:reason});if(error)return toast(error.message);toast('Conductor suspendido, desconectado y notificado');load('suspensiones')},
 async liftD(id){if(!confirm('¿Quitar la suspensión de este conductor?'))return;const{error}=await sb.rpc('admin_suspend_driver',{p_driver:id,p_hours:0,p_reason:null});if(error)return toast(error.message);toast('Suspensión retirada');load('suspensiones')},
 async login(){const{error}=await sb.auth.signInWithPassword({email:S.em.trim(),password:S.pw});if(error)toast(error.message)},
-out(){sb.auth.signOut()},
-go(s){if(S.sec==='mapa'&&s!=='mapa')mapStop();S.sec=s;S.csv=null;R();load(s)},
+out(){vlockQ();sb.auth.signOut()},
+go(s){if(S.sec==='mapa'&&s!=='mapa')mapStop();if(S.sec==='boveda'&&s!=='boveda')vlockQ();S.sec=s;S.csv=null;R();load(s)},
 async approve(id){let r=await sb.rpc('approve_driver',{p_driver:id,p_force:false});
   if(r.error){if(lv()>=3&&confirm(r.error.message+'\n\n¿Aprobar de todos modos? Quedará registrado en la auditoría.'))r=await sb.rpc('approve_driver',{p_driver:id,p_force:true});if(r.error)return toast(r.error.message)}
   toast('Conductor aprobado');load('conductores')},
@@ -118,6 +119,33 @@ async fdec(id,d){const f=(S.D.salud?.f||[]).find(x=>x.id===id);if(!f)return;
   else{if(d==='aprobar'&&f.action_key==='revisar_recargas_wompi'){const w=await sb.functions.invoke('wompi-sync');if(w.error)return toast('Wompi: '+w.error.message)}
     ({error}=await sb.rpc('admin_finding_decide',{p_id:id,p_decision:d}))}
   if(error)return toast(error.message);toast(d==='aprobar'?'Arreglo aplicado. El revisor verificará que funcione':d==='deshacer'?'Arreglo deshecho':'Arreglo rechazado');load('salud')},
+async vsetup(){const g=i=>document.getElementById(i),a=g('vp1').value,b=g('vp2').value;
+ if(a.length<12)return toast('La clave maestra debe tener mínimo 12 caracteres');
+ if(a!==b)return toast('Las dos claves no son iguales');
+ if(!g('vok').checked)return toast('Marca la casilla: confirma que anotaste la clave en papel');
+ try{const salt=crypto.getRandomValues(new Uint8Array(16)),k=await VC.key(a,salt),ver=await VC.seal(k,{ok:'cerquita'});
+  const{error}=await sb.rpc('vault_setup',{p_salt:VC.b64(salt),p_verifier:ver});if(error)return toast(error.message);
+  await load('boveda');VT.key=k;await vdec();vtouch();R();toast('Bóveda creada y abierta')}catch(e){toast('No se pudo crear: '+e.message)}},
+async vopen(){const pw=document.getElementById('vp').value,m=S.D.boveda;if(!pw)return toast('Escribe tu clave maestra');
+ try{const k=await VC.key(pw,VC.unb64(m.salt));try{await VC.open(k,m.verifier)}catch(e){return toast('Clave incorrecta')}
+  VT.key=k;await vdec();vtouch();R()}catch(e){toast('No se pudo abrir: '+e.message)}},
+vlock(auto){vlockQ();if(S.sec==='boveda')R();if(auto)toast('Bóveda cerrada por inactividad')},
+vnew(){VT.edit='new';VT.chg=false;R()},vedit(id){VT.edit=id;VT.chg=false;R()},vcancel(){VT.edit=null;VT.chg=false;R()},
+vshow(id,f){VT.shown[id+f]=!VT.shown[id+f];R()},
+vcopy(id,f){const it=VT.items.find(x=>x.id===id);if(!it||!it[f])return;navigator.clipboard.writeText(it[f]).then(()=>{toast('Copiado. Se borra del portapapeles en 30 segundos');setTimeout(()=>navigator.clipboard.writeText(' ').catch(()=>{}),30000)}).catch(()=>toast('Tu navegador no dejó copiar. Usa el ojo y copia a mano'))},
+async vsave(){if(!VT.key)return;const v=i=>document.getElementById('vf_'+i).value,o={svc:v('svc').trim(),user:v('user').trim(),pass:v('pass'),token:v('token').trim(),url:v('url').trim(),exp:v('exp'),notes:v('notes')};
+ if(!o.svc)return toast('Escribe el nombre del servicio');
+ const c=await VC.seal(VT.key,o),{error}=await sb.rpc('vault_save',{p_id:VT.edit==='new'?null:VT.edit,p_cipher:c});if(error)return toast(error.message);
+ VT.edit=null;await load('boveda');await vdec();R();toast('Guardado')},
+async vdel(id){if(!confirm('¿Eliminar esta ficha? No se puede deshacer.'))return;const{error}=await sb.rpc('vault_delete',{p_id:id});if(error)return toast(error.message);await load('boveda');await vdec();R();toast('Ficha eliminada')},
+async vseed(){if(!VT.key)return;const have=VT.items.map(x=>x.svc);for(const n of VS){if(have.includes(n))continue;const c=await VC.seal(VT.key,{svc:n,user:'',pass:'',token:'',url:'',exp:'',notes:''}),{error}=await sb.rpc('vault_save',{p_id:null,p_cipher:c});if(error)return toast(error.message)}
+ await load('boveda');await vdec();R();toast('Fichas creadas. Ábrelas con Editar y llénalas')},
+vchgForm(){VT.chg=!VT.chg;VT.edit=null;R()},
+async vchange(){const g=i=>document.getElementById(i).value,a=g('vn1'),b=g('vn2');if(a.length<12)return toast('La clave nueva debe tener mínimo 12 caracteres');if(a!==b)return toast('Las dos claves nuevas no son iguales');
+ try{const salt=crypto.getRandomValues(new Uint8Array(16)),k=await VC.key(a,salt),ver=await VC.seal(k,{ok:'cerquita'}),items=[];
+  for(const it of VT.items){const{id,upd,...o}=it;items.push({id,cipher:await VC.seal(k,o)})}
+  const{error}=await sb.rpc('vault_rekey',{p_salt:VC.b64(salt),p_verifier:ver,p_items:items});if(error)return toast(error.message);
+  VT.key=k;VT.chg=false;await load('boveda');await vdec();vtouch();R();toast('Clave maestra cambiada. Anótala en papel')}catch(e){toast('No se pudo cambiar: '+e.message)}},
 async psave(){const g=i=>document.getElementById(i),{error}=await sb.rpc('admin_play_save',{p_version:g('pl_v').value,p_sent:g('pl_d').value||null,p_status:g('pl_s').value,p_testers:parseInt(g('pl_t').value||'0',10)||0,p_notes:g('pl_n').value});if(error)return toast(error.message);toast('Guardado');load('salud')},
 async ksave(k){const g=i=>document.getElementById(i+'_'+k),d=g('kd'),{error}=await sb.rpc('admin_key_save',{p_key:k,p_email:g('ke')?g('ke').value:'',p_notes:g('kn').value,p_date:d&&d.value?d.value:null});if(error)return toast(error.message);toast('Guardado');load('salud')},
 mcity(v){MP.city=v;try{localStorage.setItem('mp_city',v)}catch(e){}if(MM){const c=cityC(v);if(c){MM.map.flyTo([c[1],c[2]],13)}else MM.fit=false;mapDraw()}},
@@ -209,6 +237,52 @@ function playDays(){const p=S.play;return p&&p.sent_on?Math.floor((Date.now()-ne
 function playAlerts(){const p=S.play;if(!p)return[];const d=playDays();if(p.status==='rechazada')return[{r:1,d}];if(p.status==='revision'&&d!==null&&d>=7)return[{r:0,d}];return[]}
 function playBanner(){const L=playAlerts();if(!L.length)return'';const a=L[0];
  return`<div style="background:${a.r?'#fde8ea':'#fff4d6'};border:2px solid ${a.r?'#d92d3a':'#e8a317'};border-radius:12px;padding:10px 14px;margin-bottom:10px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><span>${a.r?'🔴':'⚠️'} <b>Google Play:</b> ${a.r?'la versión '+E(S.play.version||'')+' fue <b>rechazada</b>. Revisa el correo de Google y la consola.':'la versión '+E(S.play.version||'')+' lleva <b>'+a.d+' días en revisión</b>. Entra a revisar el estado.'}</span><button class="b s" onclick="A.go('salud')">Ver tarjeta</button></div>`}
+const VT={key:null,items:[],edit:null,chg:false,shown:{},t:null};
+const VS=['GitHub','Vercel','Gmail','Supabase','Expo','Google Play Console','Administrador del panel'];
+const VC={enc:new TextEncoder(),dec:new TextDecoder(),
+ b64(a){let s='';new Uint8Array(a).forEach(x=>s+=String.fromCharCode(x));return btoa(s)},
+ unb64(s){return Uint8Array.from(atob(s),c=>c.charCodeAt(0))},
+ async key(pw,salt){const m=await crypto.subtle.importKey('raw',VC.enc.encode(pw),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},m,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])},
+ async seal(k,obj){const iv=crypto.getRandomValues(new Uint8Array(12)),ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},k,VC.enc.encode(JSON.stringify(obj))),o=new Uint8Array(12+ct.byteLength);o.set(iv);o.set(new Uint8Array(ct),12);return VC.b64(o)},
+ async open(k,s){const o=VC.unb64(s),pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:o.slice(0,12)},k,o.slice(12));return JSON.parse(VC.dec.decode(pt))}};
+function vtouch(){if(!VT.key)return;clearTimeout(VT.t);VT.t=setTimeout(()=>A.vlock(true),300000)}
+function vlockQ(){VT.key=null;VT.items=[];VT.edit=null;VT.chg=false;VT.shown={};clearTimeout(VT.t)}
+async function vdec(){const out=[];for(const r of (S.D.bovedaRows||[])){try{const o=await VC.open(VT.key,r.cipher);out.push({id:r.id,upd:r.updated_at,...o})}catch(e){}}VT.items=out.sort((a,b)=>(a.svc||'').localeCompare(b.svc||''))}
+['click','keydown'].forEach(e=>document.addEventListener(e,vtouch,true));
+function vForm(it){const n=it||{svc:'',user:'',pass:'',token:'',url:'',exp:'',notes:''},f=(id,l,v,ex)=>`<div style="margin-top:8px"><div class="mut">${l}</div>${ex||`<input id="vf_${id}" value="${E(v||'')}" autocomplete="off" style="width:100%;box-sizing:border-box">`}</div>`;
+ const sec=(id,l,v)=>f(id,l,v,`<div class="row"><input id="vf_${id}" type="password" value="${E(v||'')}" autocomplete="new-password" style="flex:1;box-sizing:border-box"><button class="b s" type="button" onclick="const i=document.getElementById('vf_${id}');i.type=i.type==='password'?'text':'password'">👁</button></div>`);
+ return`<div class="card" style="border:2px solid var(--acc)"><h3>${it?'Editar ficha':'Agregar acceso'}</h3>
+ ${f('svc','Servicio',n.svc,`<input id="vf_svc" list="vsl" value="${E(n.svc)}" autocomplete="off" style="width:100%;box-sizing:border-box"><datalist id="vsl">${VS.map(x=>`<option value="${E(x)}">`).join('')}</datalist>`)}
+ ${f('user','Usuario o correo',n.user)}${sec('pass','Contraseña',n.pass)}${sec('token','Token o clave',n.token)}${f('url','Enlace de entrada',n.url)}
+ ${f('exp','Vence el (si aplica)',n.exp,`<input type="date" id="vf_exp" value="${E(n.exp||'')}">`)}
+ ${f('notes','Notas',n.notes,`<textarea id="vf_notes" style="width:100%;min-height:80px;box-sizing:border-box">${E(n.notes||'')}</textarea>`)}
+ <div class="row" style="margin-top:10px"><button class="b s g" onclick="A.vsave()">Guardar cifrado</button><button class="b s" onclick="A.vcancel()">Cancelar</button></div></div>`}
+function vItem(it){const row=(f,l,secret)=>{if(!it[f])return'';const sh=VT.shown[it.id+f],v=secret?(sh?E(it[f]):'••••••••••'):E(it[f]);
+  return`<div class="row" style="margin-top:6px;flex-wrap:wrap"><span class="mut" style="min-width:110px">${l}</span><span style="flex:1;word-break:break-all;${secret&&sh?'font-family:monospace':''}">${v}</span>${secret?`<button class="b s" onclick="A.vshow('${it.id}','${f}')">${sh?'Ocultar':'Ver'}</button>`:''}<button class="b s" onclick="A.vcopy('${it.id}','${f}')">Copiar</button></div>`};
+ const d=it.exp?Math.ceil((new Date(it.exp+'T23:59:59')-Date.now())/864e5):null,ps=d===null?'':d<0?pill('Vencido','no'):d<=14?pill('Vence en '+d+' días','wa'):pill('Vence '+it.exp,'ok');
+ const link=it.url&&/^https?:\/\//i.test(it.url)?`<a class="b s" href="${E(it.url)}" target="_blank" rel="noopener noreferrer">Abrir ↗</a>`:'';
+ return`<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap"><b style="font-size:16px">${E(it.svc)}</b><span class="row">${ps}${link}</span></div>
+ ${row('user','Usuario o correo')}${row('pass','Contraseña',1)}${row('token','Token o clave',1)}${row('url','Enlace')}
+ ${it.notes?`<div style="margin-top:8px"><span class="mut">Notas</span><div style="white-space:pre-wrap">${E(it.notes)}</div></div>`:''}
+ ${!it.user&&!it.pass&&!it.token&&!it.url&&!it.notes?'<p class="mut" style="margin:6px 0 0">Ficha vacía. Pulsa Editar para llenarla.</p>':''}
+ <div class="row" style="margin-top:10px"><button class="b s" onclick="A.vedit('${it.id}')">Editar</button><button class="b s r" onclick="A.vdel('${it.id}')">Eliminar</button></div></div>`}
+function vBoveda(){if(lv()<3)return'<p class="mut">Solo el administrador puede ver esta sección.</p>';const m=S.D.boveda;if(m===undefined)return'<p class="mut">Cargando…</p>';
+ if(!m)return`<div class="card" style="max-width:560px"><h3>🔐 Crear la bóveda</h3><p class="mut" style="margin:4px 0 10px">Aquí guardas contraseñas, tokens y correos. Todo se <b>cifra en este navegador</b> antes de guardarse: la base de datos solo ve texto ilegible, y nadie (ni Claude) puede leerlo sin tu clave maestra.</p>
+ <div style="background:#fff4d6;border:1px solid #e8a317;border-radius:10px;padding:8px 12px;margin-bottom:10px"><b>Si olvidas la clave maestra, no se puede recuperar nada.</b> Escríbela en papel y guárdala en un lugar seguro, aparte del celular. No la uses en ningún otro sitio.</div>
+ <div class="mut">Clave maestra (mínimo 12 caracteres; una frase larga sirve)</div><input id="vp1" type="password" autocomplete="new-password" style="width:100%;box-sizing:border-box;margin-bottom:8px">
+ <div class="mut">Repite la clave maestra</div><input id="vp2" type="password" autocomplete="new-password" style="width:100%;box-sizing:border-box;margin-bottom:10px">
+ <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:10px"><input type="checkbox" id="vok" style="margin-top:3px"><span>Ya anoté mi clave maestra en papel y entiendo que no se puede recuperar.</span></label>
+ <button class="b g" onclick="A.vsetup()">Crear bóveda</button></div>`;
+ if(!VT.key)return`<div class="card" style="max-width:480px"><div class="row"><span style="font-size:22px">🔒</span><div><b style="font-size:16px">Bóveda de accesos</b><div class="mut">Solo el administrador</div></div></div>
+ <div class="mut" style="margin:12px 0 6px">Escribe tu clave maestra para abrirla.</div><input id="vp" type="password" autocomplete="off" onkeydown="if(event.key==='Enter')A.vopen()" style="width:100%;box-sizing:border-box;margin-bottom:10px">
+ <button class="b g" onclick="A.vopen()">Abrir bóveda</button><p class="mut" style="margin:10px 0 0">Se cierra sola a los 5 minutos sin actividad y cuando sales de esta sección.</p></div>`;
+ const bad=(S.D.bovedaRows||[]).length-VT.items.length;
+ return`<div class="row" style="justify-content:space-between;flex-wrap:wrap;margin-bottom:10px"><span>${pill('Abierta · se cierra a los 5 min sin actividad','ok')}</span><span class="row" style="flex-wrap:wrap"><button class="b s g" onclick="A.vnew()">+ Agregar acceso</button>${VT.items.length?'':`<button class="b s" onclick="A.vseed()">Crear las 7 fichas</button>`}<button class="b s" onclick="A.vchgForm()">Cambiar clave maestra</button><button class="b s r" onclick="A.vlock()">🔒 Cerrar ahora</button></span></div>
+ ${bad>0?`<div style="background:#fde8ea;border:1px solid #d92d3a;border-radius:10px;padding:8px 12px;margin-bottom:10px">${bad} ficha(s) no se pudieron descifrar con esta clave.</div>`:''}
+ ${VT.chg?`<div class="card" style="border:2px solid var(--acc)"><h3>Cambiar clave maestra</h3><p class="mut" style="margin:0 0 8px">Se vuelven a cifrar todas las fichas con la clave nueva. Anótala en papel antes de guardar.</p><input id="vn1" type="password" placeholder="Clave nueva (mínimo 12)" autocomplete="new-password" style="width:100%;box-sizing:border-box;margin-bottom:8px"><input id="vn2" type="password" placeholder="Repite la clave nueva" autocomplete="new-password" style="width:100%;box-sizing:border-box;margin-bottom:8px"><div class="row"><button class="b s g" onclick="A.vchange()">Cambiar clave</button><button class="b s" onclick="A.vcancel()">Cancelar</button></div></div>`:''}
+ ${VT.edit==='new'?vForm(null):''}
+ ${VT.items.map(it=>VT.edit===it.id?vForm(it):vItem(it)).join('')||(VT.edit==='new'?'':'<p class="mut">Aún no hay fichas. Pulsa «Crear las 7 fichas» o «Agregar acceso».</p>')}
+ <p class="mut">Consejo: no pegues aquí las claves que usa el Revisor; esas van en los secretos de Supabase. Esta bóveda es tu libreta segura.</p>`}
 const PLAY_URL='https://play.google.com/console/u/2/developers/9103965718672047086/app/4975628098068121222/publishing';
 function playCard(){const p=S.play;if(!p)return'';const ok2=lv()>=2,d=playDays(),ro=ok2?'':'readonly',st=p.status;
  const pl=st==='aprobada'?pill('Aprobada','ok'):st==='rechazada'?pill('Rechazada','no'):pill('En revisión'+(d!==null?' · día '+(d+1):''),'wa');
@@ -466,7 +540,7 @@ function mapDraw(mode){
   <button class="b s g" style="margin-top:8px" onclick="A.msel('${si.d.id}')">Quitar selección</button></div>`:'';
  const sorted=items.slice().sort((a,b)=>(b.r?1:0)-(a.r?1:0)||String(a.d.display_name).localeCompare(String(b.d.display_name)));
  sd.innerHTML=det+`<div class="mut" style="margin-bottom:6px">Conductores en línea (${items.length})${MM.extra?` · ${MM.extra} sin ubicación reciente`:''}</div>`+(sorted.map(i=>`<div class="mit ${MP.sel===i.d.id?'on':''}" onclick="A.msel('${i.d.id}')"><span class="mdot" style="background:${(Date.now()-new Date(i.l.updated_at))>120e3?'#888780':i.r?'#378ADD':'#12a150'}"></span><b>${E(i.d.display_name||'Conductor')}</b><div class="mut">${i.r?'En viaje · '+E(i.r.dest_name||''):'Libre'} · ${E(i.d.category||'')}</div></div>`).join('')||'<p class="mut">No hay conductores en línea con ubicación en esta zona.</p>')+'<p class="mut" style="margin-top:10px;font-size:12px">Se actualiza cada 5 segundos. Punto gris: sin señal hace más de 2 minutos. Mapa: OpenStreetMap.</p>'}
-const VIEWS={resumen:vResumen,mapa:vMapa,conductores:vConductores,viajes:vViajes,pagos:vPagos,billeteras:vBilleteras,planes:vPlanes,promociones:vPromociones,usuarios:vUsuarios,reclamaciones:vReclamaciones,soporte:vSoporte,salud:vSalud,sos:vSos,suspensiones:vSuspensiones,notificaciones:vNotificaciones,tarifas:vTarifas,auditoria:vAuditoria,programador:vProgramador};
+const VIEWS={resumen:vResumen,mapa:vMapa,conductores:vConductores,viajes:vViajes,pagos:vPagos,billeteras:vBilleteras,planes:vPlanes,promociones:vPromociones,usuarios:vUsuarios,reclamaciones:vReclamaciones,soporte:vSoporte,salud:vSalud,sos:vSos,suspensiones:vSuspensiones,notificaciones:vNotificaciones,tarifas:vTarifas,auditoria:vAuditoria,boveda:vBoveda,programador:vProgramador};
 function R(){
   if(S.u&&S.sec==='mapa'&&MM&&document.getElementById('lmap'))return;
   const el=document.getElementById('app'),ae=document.activeElement;if(ae&&['INPUT','SELECT'].includes(ae.tagName)&&el.contains(ae)&&S.p)return;
@@ -474,9 +548,9 @@ function R(){
   if(!S.p){el.innerHTML='<p class="mut" style="padding:20px">Cargando…</p>';return}
   if(!lv()){el.innerHTML=`<div class="login"><div class="card"><h3>Sin acceso</h3><p>La cuenta <b>${E(S.u.email)}</b> no tiene permisos de administración. Pide a un administrador que te asigne un rol.</p><button class="b" onclick="A.out()">Cerrar sesión</button></div></div>`;return}
   const cur=NAV.find(n=>n[0]===S.sec);
-  el.innerHTML=`<div class="app"><aside class="side"><div class="brand">📍 CERQUITA <span>Admin</span></div>${NAV.filter(n=>(S.p.role==='programador'?n[0]==='programador':true)&&(n[0]!=='auditoria'||lv()>=3)&&(n[0]!=='programador'||['admin','programador'].includes(S.p.role))).map(([k,l,i])=>`<button class="nav ${S.sec===k?'on':''}" onclick="A.go('${k}')"><span>${i}</span>${l}${S.badge[k]?`<span class="n">${S.badge[k]}</span>`:''}</button>`).join('')}</aside>
+  el.innerHTML=`<div class="app"><aside class="side"><div class="brand">📍 CERQUITA <span>Admin</span></div>${NAV.filter(n=>(S.p.role==='programador'?n[0]==='programador':true)&&(n[0]!=='auditoria'||lv()>=3)&&(n[0]!=='boveda'||lv()>=3)&&(n[0]!=='programador'||['admin','programador'].includes(S.p.role))).map(([k,l,i])=>`<button class="nav ${S.sec===k?'on':''}" onclick="A.go('${k}')"><span>${i}</span>${l}${S.badge[k]?`<span class="n">${S.badge[k]}</span>`:''}</button>`).join('')}</aside>
   <main class="main"><div class="bar"><h2>${cur[1]}</h2>${S.csv?`<button class="b g" onclick="A.csv()">⬇ Exportar CSV</button>`:''}<span class="mut">${E(S.p.full_name||S.u.email)} · ${S.p.role}</span><button class="b g" onclick="A.out()">Salir</button></div>${VIEWS[S.sec]()}</main></div>`;if(S.sec==='mapa')setTimeout(mapInit,0)}
-let dt;const deb=()=>{clearTimeout(dt);dt=setTimeout(()=>load(S.sec),400)};
+let dt;const deb=()=>{clearTimeout(dt);dt=setTimeout(()=>{if(S.sec!=='boveda')load(S.sec)},400)};
 async function boot(){S.p=await q(sb.from('profiles').select('*').eq('id',S.u.id).single());if(S.p&&S.p.role==='programador')S.sec='programador';R();if(!lv())return;
   if(!S.ch){S.ch=sb.channel('adm');['rides','sos_alerts','offers'].forEach(t=>S.ch.on('postgres_changes',{event:'*',schema:'public',table:t},deb));S.ch.subscribe()}load(S.sec)}
 sb.auth.onAuthStateChange((e,s)=>{S.u=s?.user||null;if(S.u)setTimeout(boot,0);else{S.p=null;S.D={};R()}});
