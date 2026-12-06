@@ -870,14 +870,116 @@ function mapDraw(mode){
  const sorted=items.slice().sort((a,b)=>(b.r?1:0)-(a.r?1:0)||String(a.d.display_name).localeCompare(String(b.d.display_name)));
  sd.innerHTML=det+`<div class="mut" style="margin-bottom:6px">Conductores en línea (${items.length})${MM.extra?` · ${MM.extra} sin ubicación reciente`:''}</div>`+(sorted.map(i=>`<div class="mit ${MP.sel===i.d.id?'on':''}" onclick="A.msel('${i.d.id}')"><span class="mdot" style="background:${(Date.now()-new Date(i.l.updated_at))>120e3?'#888780':i.r?'#378ADD':'#12a150'}"></span><b>${E(i.d.display_name||'Conductor')}</b><div class="mut">${i.r?'En viaje · '+E(i.r.dest_name||''):'Libre'} · ${E(i.d.category||'')}</div></div>`).join('')||'<p class="mut">No hay conductores en línea con ubicación en esta zona.</p>')+'<p class="mut" style="margin-top:10px;font-size:12px">Se actualiza cada 5 segundos. Punto gris: sin señal hace más de 2 minutos. Mapa: OpenStreetMap.</p>'}
 const VIEWS={resumen:vResumen,mapa:vMapa,conductores:vConductores,viajes:vViajes,pagos:vPagos,billeteras:vBilleteras,planes:vPlanes,promociones:vPromociones,usuarios:vUsuarios,reclamaciones:vReclamaciones,soporte:vSoporte,salud:vSalud,sos:vSos,suspensiones:vSuspensiones,notificaciones:vNotificaciones,tarifas:vTarifas,auditoria:vAuditoria,boveda:vBoveda,conta:vConta,programador:vProgramador};
-function R(){
+// ===== CERQUITA DOMICILIOS (solo lectura) — módulo independiente, no toca nada de Móvil =====
+const DURL='https://rlaxqsuxemawtiizvicq.supabase.co',DKEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJsYXhxc3V4ZW1hd3RpaXp2aWNxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTA3NzI1MjIsImV4cCI6MjEwNjM0ODUyMn0.Ksk2OUtHzACWDOpl6FD26zmR-hnJfiPZCotQCGMpb0Y';
+const sbD=supabase.createClient(DURL,DKEY,{auth:{storageKey:'cerquita-dom-auth',persistSession:true,autoRefreshToken:true}});
+const SD={u:null,p:null,sec:'inicio',D:{},f:{},em:'',pw:'',sel:null,urls:{}};
+const dq=async p=>{try{const{data,error}=await p;if(error){toast('Domicilios: '+error.message);return undefined}return data}catch(e){toast('Domicilios: '+(e.message||e));return undefined}};
+const PEDD={awaiting_payment:'Esperando pago',pending:'Pendiente',preparing:'Preparando',ready:'Listo',on_way:'En camino',delivered:'Entregado',cancelled:'Cancelado',canceled:'Cancelado'};
+const ROLD={cliente:'Cliente',comercio:'Comercio',repartidor:'Repartidor',admin:'Administrador'};
+const SOLD={pending_review:'En revisión',approved:'Aprobada',rejected:'Rechazada',draft:'Borrador',pending:'Pendiente'};
+const AUDD={payment_created:'Pago creado',payment_approved:'Pago aprobado (Wompi)',payment_declined:'Pago rechazado',payment_failed:'Pago fallido',payment_cancelled:'Pago anulado',payment_amount_mismatch:'El monto no coincide',payment_event_after_approved:'Aviso posterior a un pago aprobado',order_delivered_ledger:'Pedido entregado: dinero registrado',settlement_created:'Liquidación creada',settlement_approved:'Liquidación aprobada',payout_paid:'Pago al beneficiario confirmado',settlement_closed:'Liquidación cerrada',settlement_cancelled:'Liquidación cancelada',settings_changed:'Tarifas cambiadas',order_cancelled:'Pedido cancelado',refund_confirmed:'Reembolso confirmado',payment_approved_after_cancel:'Pago recibido de un pedido cancelado',admin_role_assigned:'Rol de administrador asignado'};
+const RSND={missing_item:'Falta un producto',bad_condition:'Producto en mal estado',wrong_order:'Pedido equivocado',not_received:'No le llegó',other:'Otro problema'};
+const DNAV=[['inicio','Inicio','▦'],['pedidos','Pedidos','📦'],['comercios','Comercios','🏪'],['repartidores','Solicitudes de repartidores','🛵'],['documentos','Documentos solicitados','📄'],['usuarios','Usuarios','👥'],['liquidar','Por liquidar','💰'],['liquidaciones','Liquidaciones y reembolsos','🧾'],['reclamos','Reclamos','📝'],['cupones','Cupones','🏷️'],['tarifas','Tarifas y reglas','⚙️'],['auditoria','Auditoría','📜']];
+const dpill=(t,c)=>`<span class="pill ${c||''}">${E(t)}</span>`;
+const dst=s=>({delivered:'ok',approved:'ok',APPROVED:'ok',PAGADA:'ok',cancelled:'no',canceled:'no',rejected:'no',REJECTED:'no',pending_review:'wa',OPEN:'wa',CALCULADA:'wa',APROBADA:'wa'}[s]||'');
+const dinp=(k,ph,w)=>`<input placeholder="${E(ph)}" value="${E(SD.f[k]||'')}" onchange="SD.f.${k}=this.value;RD(true)" style="width:${w||240}px">`;
+const dchips=(k,opts,labels)=>`<div class="row" style="margin-bottom:10px">${opts.map(o=>`<button class="chip ${(SD.f[k]||'all')===o?'on':''}" onclick="SD.f.${k}='${o}';RD(true)">${o==='all'?'Todos':E(labels[o]||o)}</button>`).join('')}</div>`;
+const dro='<p class="mut" style="margin:0 0 12px">Modo de solo lectura: aquí puedes ver la información de Cerquita Domicilios. Las acciones se hacen por ahora en la app o en el panel de Domicilios.</p>';
+const dwait='<p class="mut">Cargando…</p>';
+
+const SWT=a=>lv()>=3?`<div style="display:flex;gap:4px;margin:0 0 12px;padding:3px;border:1px solid #27323d;border-radius:10px"><button onclick="DA.mode('m')" style="flex:1;border:0;border-radius:8px;padding:7px 4px;font:inherit;font-size:12px;cursor:pointer;${a==='m'?'background:var(--acc);color:#fff;font-weight:700':'background:transparent;color:#cfd8df'}">Móvil</button><button onclick="DA.mode('d')" style="flex:1;border:0;border-radius:8px;padding:7px 4px;font:inherit;font-size:12px;cursor:pointer;${a==='d'?'background:var(--acc);color:#fff;font-weight:700':'background:transparent;color:#cfd8df'}">Domicilios</button></div>`:'';
+
+async function dload(sec){const D=SD.D;
+  if(sec==='inicio'){const[a,b,c]=await Promise.all([dq(sbD.rpc('admin_summary')),dq(sbD.rpc('admin_daily_sales',{p_days:14})),dq(sbD.rpc('admin_status_counts'))]);D.inicio={s:a||{},d:b||[],e:c||[]}}
+  if(sec==='pedidos')D.pedidos=await dq(sbD.rpc('admin_orders',{p_limit:300}))||[];
+  if(sec==='comercios')D.comercios=await dq(sbD.rpc('admin_stores'))||[];
+  if(sec==='usuarios')D.usuarios=await dq(sbD.rpc('admin_users'))||[];
+  if(sec==='repartidores'){if(SD.sel)await dopen(SD.sel,true);else D.repartidores=await dq(sbD.rpc('admin_courier_applications'))||[]}
+  if(sec==='documentos')D.documentos=await dq(sbD.from('document_types').select('*').order('sort_order'))||[];
+  if(sec==='liquidar')D.liquidar=await dq(sbD.rpc('admin_pending'))||[];
+  if(sec==='liquidaciones'){const[a,b]=await Promise.all([dq(sbD.rpc('admin_settlements')),dq(sbD.rpc('admin_refunds'))]);D.liquidaciones={s:a||[],r:b||[]}}
+  if(sec==='reclamos')D.reclamos=await dq(sbD.rpc('admin_claims'))||[];
+  if(sec==='cupones')D.cupones=await dq(sbD.from('store_promotions').select('*, stores(name)').order('created_at',{ascending:false}))||[];
+  if(sec==='tarifas')D.tarifas=await dq(sbD.from('finance_settings').select('*').eq('id',1).maybeSingle())||null;
+  if(sec==='auditoria')D.auditoria=await dq(sbD.from('audit_log').select('*').order('id',{ascending:false}).limit(60))||[];
+  RD(true)}
+async function dopen(id,keep){SD.sel=id;const d=await dq(sbD.rpc('admin_courier_application',{p_courier:id}));SD.D.detalle=d||null;SD.urls={};
+  if(d&&d.documents)for(const x of d.documents){try{const r=await sbD.storage.from('documentos').createSignedUrl(x.path,600);if(r.data?.signedUrl)SD.urls[x.id]=r.data.signedUrl}catch(e){}}
+  if(!keep)RD(true)}
+
+const DA={
+ mode(k){if(k==='d'&&S.app!=='d'){if(S.sec==='mapa'&&typeof mapStop==='function')mapStop();S.app='d';R();if(SD.p&&SD.p.role==='admin')dload(SD.sec)}else if(k==='m'){S.app='m';R();if(S.u)load(S.sec)}},
+ async login(){const{error}=await sbD.auth.signInWithPassword({email:SD.em.trim(),password:SD.pw});if(error)toast('Domicilios: '+error.message)},
+ async out(){await sbD.auth.signOut()},
+ go(s){SD.sec=s;SD.sel=null;SD.f={};RD(true);dload(s)},
+ async open(id){SD.sel=id;RD(true);await dopen(id)},
+ back(){SD.sel=null;SD.D.detalle=null;RD(true);dload('repartidores')}
+};
+
+function dKpis(a){return`<div class="k">${a.map(x=>`<div><span class="mut">${E(x[0])}</span><b>${x[1]}</b></div>`).join('')}</div>`}
+const DV={
+ inicio(){const I=SD.D.inicio;if(!I)return dwait;const s=I.s,tot=I.e.reduce((a,x)=>a+Number(x.n),0);
+  const vals=I.d.map(x=>Number(x.sales)),labs=I.d.map(x=>String(x.day).slice(8,10)+'/'+String(x.day).slice(5,7));
+  return dro+dKpis([['Pedidos en total',tot],['Pedidos entregados',s.orders_delivered??0],['Ventas brutas',$c(s.sales_total)],['Ingresos de Cerquita',$c(s.cerquita_revenue)],['Efectivo por recoger',$c(s.cash_pending)],['Por pagar a repartidores',$c(s.couriers_pending)],['Por pagar a comercios',$c(s.merchants_pending)]])+
+  `<div class="card"><h3>Ventas de los últimos 14 días</h3>${vals.length?bars(vals,labs,v=>v>=1000?Math.round(v/1000)+'k':v):'<p class="mut">Sin datos.</p>'}${vals.every(v=>v===0)?'<p class="mut">Todavía no hay ventas entregadas en este período.</p>':''}</div>
+  <div class="card"><h3>Pedidos por estado</h3>${I.e.length?I.e.map(x=>`<div style="margin:8px 0"><div class="row"><span>${E(PEDD[x.status]||x.status)}</span><span style="margin-left:auto">${x.n} (${tot?Math.round(Number(x.n)/tot*100):0}%)</span></div><div style="background:var(--br);border-radius:6px;height:8px"><div style="background:var(--acc);width:${tot?Number(x.n)/tot*100:0}%;height:8px;border-radius:6px"></div></div></div>`).join(''):'<p class="mut">Todavía no hay pedidos.</p>'}</div>`},
+ pedidos(){const L0=SD.D.pedidos;if(!L0)return dwait;const q=(SD.f.q||'').toLowerCase(),st=SD.f.st||'all';
+  const L=L0.filter(r=>(st==='all'||r.status===st)&&(!q||[r.store_name,r.customer_email,r.courier_email,r.id].join(' ').toLowerCase().includes(q)));
+  S.csv={name:'domicilios-pedidos',head:['Fecha','Comercio','Cliente','Repartidor','Pago','Total','Estado'],rows:L.map(r=>[fd(r.created_at),r.store_name,r.customer_email,r.courier_email||'',r.payment_method,r.total,PEDD[r.status]||r.status])};
+  return dro+dinp('q','Buscar por comercio, cliente, repartidor o código',320)+'<div style="height:10px"></div>'+dchips('st',['all','awaiting_payment','pending','preparing','ready','on_way','delivered','cancelled'],PEDD)+
+  `<div class="card">${TB(['Fecha','Comercio','Cliente','Repartidor','Pago','Total','Estado'],L.map(r=>[fd(r.created_at),E(r.store_name),E(r.customer_email),E(r.courier_email||'—'),E(r.payment_method),$c(r.total),dpill(PEDD[r.status]||r.status,dst(r.status))]),'No hay pedidos que coincidan')}</div><p class="mut">Los 300 pedidos más recientes.</p>`},
+ comercios(){const L0=SD.D.comercios;if(!L0)return dwait;const q=(SD.f.q||'').toLowerCase(),L=L0.filter(r=>!q||[r.name,r.owner_email,r.category].join(' ').toLowerCase().includes(q));
+  return dro+dinp('q','Buscar por nombre, dueño o categoría',320)+`<div class="card">${TB(['Comercio','Categoría','Dueño','Productos','Pedidos','Calificación','Estado'],L.map(r=>[E(r.name),E(r.category||'—'),E(r.owner_email),r.products,r.orders,r.rating??'—',r.deleted_at?dpill('Eliminado','no'):r.is_open?dpill('Abierto','ok'):dpill('Cerrado')]),'Todavía no hay comercios')}</div>`},
+ usuarios(){const L0=SD.D.usuarios;if(!L0)return dwait;const q=(SD.f.q||'').toLowerCase(),ro=SD.f.ro||'all',L=L0.filter(r=>(ro==='all'||r.role===ro)&&(!q||[r.name,r.email].join(' ').toLowerCase().includes(q)));
+  return dro+dinp('q','Buscar por nombre o correo',320)+'<div style="height:10px"></div>'+dchips('ro',['all','cliente','comercio','repartidor','admin'],ROLD)+`<div class="card">${TB(['Nombre','Correo','Rol','Registro','Último ingreso','Estado'],L.map(r=>[E(r.name||'—'),E(r.email||'—'),E(ROLD[r.role]||r.role),fd(r.created_at),fd(r.last_sign_in_at),r.deleted_at?dpill('Eliminada','no'):dpill('Activa','ok')]),'No hay usuarios que coincidan')}</div><p class="mut">Los 500 usuarios más recientes.</p>`},
+ repartidores(){if(SD.sel){const d=SD.D.detalle;if(!d)return dwait;
+   return dro+`<button class="b g" onclick="DA.back()">← Volver</button><h3 style="margin:12px 0 4px">${E(d.name||'Sin nombre')}</h3><p class="mut">${E(d.email)} · ${dpill(SOLD[d.status]||d.status,dst(d.status))} · Enviada: ${fd(d.submitted_at)} · Plazo: ${fd(d.due_at)}</p>
+   ${d.rejection_reason?`<div class="card">Motivo del rechazo: ${E(d.rejection_reason)}</div>`:''}${(d.missing||[]).length?`<div class="card">Documentos obligatorios sin subir: ${E(d.missing.join(', '))}</div>`:''}
+   <div class="g2">${(d.documents||[]).map(x=>{const u=SD.urls[x.id];return`<div class="card">${u?(String(x.path).toLowerCase().endsWith('.pdf')?`<a href="${E(u)}" target="_blank" rel="noreferrer">Abrir PDF</a>`:`<a href="${E(u)}" target="_blank" rel="noreferrer"><img src="${E(u)}" alt="${E(x.type)}" style="width:100%;max-height:220px;object-fit:cover;border-radius:8px"></a>`):'<span class="mut">Sin vista previa</span>'}<p><b>${E(x.type)}</b> ${dpill(SOLD[x.status]||x.status,dst(x.status))}</p>${x.expires_on?`<p class="mut">Vence: ${E(x.expires_on)}${x.expired?' '+dpill('Vencido','no'):''}</p>`:''}${x.reject_reason?`<p class="mut">Motivo: ${E(x.reject_reason)}</p>`:''}</div>`}).join('')}</div>
+   <p class="mut">Para aprobar o rechazar documentos y solicitudes usa por ahora el panel de Domicilios. Los enlaces de las imágenes caducan a los 10 minutos.</p>`}
+  const L=SD.D.repartidores;if(!L)return dwait;
+  return dro+`<div class="card">${TB(['Repartidor','Estado','Enviada','Plazo','Documentos',''],L.map(r=>[E(r.name||'—')+'<br><span class="mut">'+E(r.email)+'</span>',dpill(SOLD[r.status]||r.status,dst(r.status))+(r.overdue?' '+dpill('Plazo vencido','no'):''),fd(r.submitted_at),fd(r.due_at),`${r.docs_approved}/${r.docs_total} aprobados`,`<button class="b s" onclick="DA.open('${E(r.courier_id)}')">Ver</button>`]),'No hay solicitudes todavía')}</div><p class="mut">Cada solicitud debe revisarse en máximo 24 horas.</p>`},
+ documentos(){const L=SD.D.documentos;if(!L)return dwait;
+  return dro+`<div class="card">${TB(['Orden','Documento','Tipo','Vence','Obligatorio','Estado'],L.map(r=>[r.sort_order,E(r.name),E(r.kind),r.requires_expiry?'Sí':'No',r.required?'Sí':'No',r.active?dpill('Activo','ok'):dpill('Inactivo')]),'Sin documentos configurados')}</div><p class="mut">Son los documentos que la app de Domicilios le pide a los repartidores nuevos.</p>`},
+ liquidar(){const L=SD.D.liquidar;if(!L)return dwait;
+  return dro+`<div class="card">${TB(['Beneficiario','Tipo','Ganancias / ventas','Efectivo pendiente','Resultado'],L.map(p=>{const rep=p.role==='repartidor',neto=rep?Number(p.earnings_pending)-Number(p.cash_pending):Number(p.merchant_pending);
+   return[E(p.name?.trim()||p.email),rep?'Repartidor':'Comercio',$c(rep?p.earnings_pending:p.merchant_pending),rep?'- '+$c(p.cash_pending):'—',(neto>=0?'Cerquita paga ':'El repartidor debe ')+'<b>'+$c(Math.abs(neto))+'</b>']}),'No hay movimientos pendientes')}</div><p class="mut">Los pedidos anteriores al módulo financiero no tienen movimientos y no se incluyen.</p>`},
+ liquidaciones(){const I=SD.D.liquidaciones;if(!I)return dwait;const rp=I.r.filter(r=>r.status==='PENDING');
+  return dro+(rp.length?`<div class="card"><h3>Reembolsos pendientes</h3>${TB(['Fecha','Cliente','Valor','Motivo','Referencia Wompi'],rp.map(r=>[fd(r.created_at),E(r.email),$c(r.amount),E(r.reason),E(r.reference)]))}</div>`:'')+
+  `<div class="card"><h3>Liquidaciones</h3>${TB(['Fecha','Beneficiario','Tipo','Ganancias / ventas','Efectivo','Neto','Estado'],I.s.map(x=>[fd(x.created_at),E(x.name?.trim()||x.email),x.party_type==='courier'?'Repartidor':'Comercio',$c(x.gross_amount),$c(x.cash_applied),$c(x.net_amount),dpill(x.status,dst(x.status))]),'Aún no hay liquidaciones')}</div>`},
+ reclamos(){const L=SD.D.reclamos;if(!L)return dwait;
+  return dro+`<div class="card">${TB(['Fecha','Motivo','Comercio','Cliente','Pedido','Estado','Decisión'],L.map(c=>[fd(c.created_at),E(RSND[c.reason]||c.reason)+(c.description?'<br><span class="mut">'+E(c.description)+'</span>':''),E(c.store_name),E(c.email),$c(c.order_total),dpill(c.status==='OPEN'?'Abierto':c.status==='APPROVED'?'Aprobado':'Rechazado',dst(c.status)),c.status==='OPEN'?'—':'Reembolso '+$c(c.refund_amount||0)+' · asume: '+E(c.fault||'—')+(c.admin_note?' · '+E(c.admin_note):'')]),'No hay reclamos')}</div>`},
+ cupones(){const L=SD.D.cupones;if(!L)return dwait;const now=Date.now();
+  return dro+`<div class="card">${TB(['Código','Comercio','Descuento','Compra mín.','Usos','Asume','Vence','Estado'],L.map(x=>{const ven=x.ends_at&&new Date(x.ends_at).getTime()<now;return[E(x.code)+(x.description?'<br><span class="mut">'+E(x.description)+'</span>':''),E(x.stores?.name||'—'),x.discount_type==='percent'?x.value+'%'+(x.max_discount?' (máx. '+$c(x.max_discount)+')':''):$c(x.value),x.min_subtotal?$c(x.min_subtotal):'—',x.uses+(x.max_uses?'/'+x.max_uses:''),x.paid_by==='platform'?'Cerquita':'El comercio',x.ends_at?fd(x.ends_at):'—',ven?dpill('Vencido'):x.active?dpill('Activo','ok'):dpill('Pausado','no')]}),'Aún no hay cupones')}</div>`},
+ tarifas(){const c=SD.D.tarifas;if(c===undefined)return dwait;if(!c)return dro+'<p class="mut">No se pudo leer la configuración.</p>';
+  return dro+dKpis([['Comisión sobre productos',c.commission_pct+'%'],['Valor del domicilio',$c(c.courier_fee)]])+`<div class="card"><h3>Reglas de cancelación</h3>${TB(['Regla','Valor'],[['Minutos para que el comercio acepte',c.accept_timeout_minutes],['Minutos para completar el pago electrónico',c.payment_timeout_minutes],['Minutos para conseguir repartidor',c.courier_timeout_minutes],['El cliente puede cancelar después de que el comercio acepta',c.client_cancel_after_accept?'Sí':'No'],['Minutos de gracia para cancelar',c.cancel_grace_minutes]])}</div><p class="mut">Los cambios de tarifas se hacen por ahora en la app de Domicilios (pestaña Tarifas).</p>`},
+ auditoria(){const L=SD.D.auditoria;if(!L)return dwait;
+  return dro+`<div class="card">${TB(['Fecha','Acción','Detalle'],L.map(l=>[fd(l.at),E(AUDD[l.action]||l.action),'<span class="mut">'+E(JSON.stringify(l.detail||{}).slice(0,160))+'</span>']),'Sin registros todavía')}</div>`}
+};
+
+function dLogin(){return`<div class="login"><div class="card"><div class="brand" style="color:var(--fg)">🛵 CERQUITA <span>Domicilios</span></div><p class="mut">Entra con una cuenta de administrador de Cerquita Domicilios. Es una cuenta distinta a la de Móvil y solo hace falta una vez en este navegador.</p><input type="email" placeholder="Correo de Domicilios" value="${E(SD.em)}" oninput="SD.em=this.value"><div class="row" style="margin-top:8px"><input id="dl_pw" type="password" placeholder="Contraseña" value="${E(SD.pw)}" oninput="SD.pw=this.value" onkeydown="if(event.key==='Enter')DA.login()" style="flex:1;box-sizing:border-box">${EYE('dl_pw')}</div><button class="b" style="width:100%;margin-top:12px" onclick="DA.login()">Ingresar a Domicilios</button><button class="b g" style="width:100%;margin-top:8px" onclick="DA.mode('m')">← Volver a Móvil</button></div></div>`}
+function RD(force){
+  const el=document.getElementById('app'),ae=document.activeElement;if(!force&&ae&&['INPUT','SELECT'].includes(ae.tagName)&&el.contains(ae))return;
+  if(!SD.u){el.innerHTML=dLogin();return}
+  if(!SD.p){el.innerHTML='<p class="mut" style="padding:20px">Cargando…</p>';return}
+  if(SD.p.role!=='admin'){el.innerHTML=`<div class="login"><div class="card"><h3>Sin acceso a Domicilios</h3><p>La cuenta <b>${E(SD.u.email)}</b> no tiene el rol de administrador en Cerquita Domicilios.</p><button class="b" onclick="DA.out()">Cerrar sesión de Domicilios</button><button class="b g" style="margin-left:8px" onclick="DA.mode('m')">← Volver a Móvil</button></div></div>`;return}
+  const cur=DNAV.find(n=>n[0]===SD.sec)||DNAV[0];S.csv=null;const body=DV[cur[0]]();
+  el.innerHTML=`<div class="app"><aside class="side"><div class="brand">🛵 CERQUITA <span>Domicilios</span></div>${SWT('d')}${DNAV.map(([k,l,i])=>`<button class="nav ${SD.sec===k?'on':''}" onclick="DA.go('${k}')"><span>${i}</span>${l}</button>`).join('')}</aside>
+  <main class="main"><div class="bar"><h2>${cur[1]}</h2>${S.csv?`<button class="b g" onclick="A.csv()">⬇ Exportar CSV</button>`:''}<button class="b g" onclick="dload(SD.sec)">↻ Actualizar</button><span class="mut">${E(SD.u.email)} · Domicilios</span><button class="b g" onclick="DA.out()">Salir de Domicilios</button></div>${body}</main></div>`}
+async function dboot(){SD.p=await dq(sbD.from('profiles').select('*').eq('id',SD.u.id).maybeSingle());if(S.app==='d'){RD(true);if(SD.p&&SD.p.role==='admin')dload(SD.sec)}}
+sbD.auth.onAuthStateChange((e,s)=>{SD.u=s?.user||null;if(SD.u)setTimeout(dboot,0);else{SD.p=null;SD.D={};SD.sel=null;if(S.app==='d')RD(true)}});
+S.app='m';
+function R(){if(S.u&&S.app==='d'&&lv()>=3)return RD();return RM()}
+
+function RM(){
   if(S.u&&S.sec==='mapa'&&MM&&document.getElementById('lmap'))return;
   const el=document.getElementById('app'),ae=document.activeElement;if(ae&&['INPUT','SELECT'].includes(ae.tagName)&&el.contains(ae)&&S.p)return;
   if(S.mode==='recover'&&S.u||!S.u){el.innerHTML=loginView();return}
   if(!S.p){el.innerHTML='<p class="mut" style="padding:20px">Cargando…</p>';return}
   if(!lv()&&!isC()){el.innerHTML=`<div class="login"><div class="card"><h3>Sin acceso</h3><p>La cuenta <b>${E(S.u.email)}</b> no tiene permisos de administración. Pide a un administrador que te asigne un rol.</p><button class="b" onclick="A.out()">Cerrar sesión</button></div></div>`;return}
   const cur=NAV.find(n=>n[0]===S.sec);
-  el.innerHTML=`<div class="app"><aside class="side"><div class="brand">📍 CERQUITA <span>Admin</span></div>${NAV.filter(n=>(S.p.role==='programador'?n[0]==='programador':true)&&(n[0]!=='salud'||!LIM())&&(n[0]!=='conta'||lv()>=3||isC())&&(n[0]!=='auditoria'||lv()>=3)&&(n[0]!=='boveda'||lv()>=3)&&(n[0]!=='programador'||['admin','programador'].includes(S.p.role))).map(([k,l,i])=>`<button class="nav ${S.sec===k?'on':''}" onclick="A.go('${k}')"><span>${i}</span>${l}${S.badge[k]?`<span class="n">${S.badge[k]}</span>`:''}</button>`).join('')}</aside>
+  el.innerHTML=`<div class="app"><aside class="side"><div class="brand">📍 CERQUITA <span>Admin</span></div>${SWT('m')}${NAV.filter(n=>(S.p.role==='programador'?n[0]==='programador':true)&&(n[0]!=='salud'||!LIM())&&(n[0]!=='conta'||lv()>=3||isC())&&(n[0]!=='auditoria'||lv()>=3)&&(n[0]!=='boveda'||lv()>=3)&&(n[0]!=='programador'||['admin','programador'].includes(S.p.role))).map(([k,l,i])=>`<button class="nav ${S.sec===k?'on':''}" onclick="A.go('${k}')"><span>${i}</span>${l}${S.badge[k]?`<span class="n">${S.badge[k]}</span>`:''}</button>`).join('')}</aside>
   <main class="main"><div class="bar"><h2>${cur[1]}</h2>${S.csv?`<button class="b g" onclick="A.csv()">⬇ Exportar CSV</button>`:''}<span class="mut">${E(S.p.full_name||S.u.email)} · ${S.p.role}</span><button class="b g" onclick="A.out()">Salir</button></div>${VIEWS[S.sec]()}</main></div>`;if(S.sec==='mapa')setTimeout(mapInit,0);if(S.sec==='conta'&&S.cf)setTimeout(()=>A.ctot(),0)}
 let dt;const deb=()=>{clearTimeout(dt);dt=setTimeout(()=>{if(!['boveda','conta'].includes(S.sec))load(S.sec)},400)};
 async function boot(){S.p=await q(sb.from('profiles').select('*').eq('id',S.u.id).single());if(S.p&&S.p.role==='programador')S.sec='programador';R();if(!lv()&&!isC())return;
