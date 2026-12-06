@@ -50,6 +50,7 @@ const PS={pending:'Pendiente',paid:'Pagado',failed:'Fallido',cancelled:'Cancelad
 const CS={open:'Abierto',in_review:'En revisión',resolved:'Resuelto'};
 const NAV=[['resumen','Resumen','▦'],['mapa','Mapa en vivo','🗺️'],['salud','Salud del sistema','🩺'],['conductores','Conductores','🚗'],['viajes','Viajes','🧭'],['pagos','Pagos','💳'],['billeteras','Billeteras','👛'],['planes','Planes conductores','⭐'],['promociones','Promociones','🏷️'],['usuarios','Usuarios','👥'],['reclamaciones','Quejas y reclamos','📝'],['soporte','Soporte','💬'],['sos','Alertas SOS','🆘'],['suspensiones','Alertas y suspensiones','⛔'],['notificaciones','Notificaciones','🔔'],['tarifas','Tarifas y zonas','⚙️'],['conta','Contabilidad','🧮'],['boveda','Bóveda de accesos','🔐'],['auditoria','Auditoría','📜'],['programador','Programador','🛠️']];
 let S={u:null,p:null,sec:'resumen',D:{},f:{},badge:{},csv:null,mode:'in',em:'',pw:''};
+if(/type=recovery/.test(location.hash+location.search))S.mode='recover';
 function toast(x){const t=document.getElementById('t');t.textContent=x;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',4500)}
 const q=async p=>{const{data,error}=await p;if(error){toast(error.message);return undefined}return data};
 const m=async p=>{const{error}=await p;if(error){toast(error.message);return false}return true};
@@ -99,6 +100,8 @@ async liftU(id){if(!confirm('¿Quitar la suspensión de este pasajero?'))return;
 async suspD(id){const h=document.getElementById('dd_'+id).value,hours=h==='null'?null:Number(h),r=document.getElementById('dr_'+id).value;let reason=r;if(r==='Otro')reason=prompt('Escribe el motivo que verá el conductor:')||'';if(!reason)return toast('Escribe un motivo');
   const{error}=await sb.rpc('admin_suspend_driver',{p_driver:id,p_hours:hours,p_reason:reason});if(error)return toast(error.message);toast('Conductor suspendido, desconectado y notificado');load('suspensiones')},
 async liftD(id){if(!confirm('¿Quitar la suspensión de este conductor?'))return;const{error}=await sb.rpc('admin_suspend_driver',{p_driver:id,p_hours:0,p_reason:null});if(error)return toast(error.message);toast('Suspensión retirada');load('suspensiones')},
+async forgot(){const em=(S.em||'').trim();if(!em)return toast('Escribe tu correo');const{error}=await sb.auth.resetPasswordForEmail(em,{redirectTo:location.origin+location.pathname});if(error)return toast(error.message);toast('Si el correo está registrado, recibirás un enlace en unos minutos. Revisa también la carpeta de spam.');S.mode='in';R()},
+async recover(){const a=FV('rc1'),b=document.getElementById('rc2')?document.getElementById('rc2').value.trim():'';if(a.length<8)return toast('La contraseña debe tener al menos 8 caracteres');if(a!==b)return toast('Las contraseñas no coinciden');const{error}=await sb.auth.updateUser({password:a});if(error)return toast(error.message);S.mode='in';S.pw='';history.replaceState(null,'',location.pathname);toast('Contraseña actualizada');setTimeout(boot,0)},
 async login(){const{error}=await sb.auth.signInWithPassword({email:S.em.trim(),password:S.pw});if(error)toast(error.message)},
 out(){vlockQ();sb.auth.signOut()},
 go(s){if(S.sec==='mapa'&&s!=='mapa')mapStop();if(S.sec==='boveda'&&s!=='boveda')vlockQ();S.sec=s;S.csv=null;R();load(s)},
@@ -602,6 +605,10 @@ function fLista(C){const nm=id=>(C.th.find(t=>t.id===id)||{}).name||'—',pend=C
  ${TB(['Número','Tipo','Fecha','Tercero','Total','Estado',''],C.inv.map(v=>[E(v.number),v.kind==='factura'?'Factura':'Doc. soporte',E(v.issue_date),E(nm(v.third_id)),'<b>'+$c(v.total)+'</b>',v.status==='anulada'?pill('Anulada','no'):v.provider_status==='pendiente_proveedor'?pill('Pendiente de proveedor',''):pill(v.kind==='factura'?'Emitida (no electrónica)':'Emitido','ok'),`<button class="b s" onclick="A.fPdf('${E(v.id)}')">PDF</button> ${v.status==='anulada'?'':`<button class="b s r" onclick="A.fVoid('${E(v.id)}')">Anular</button>`}`]),'Aún no hay documentos emitidos.')}</div>`}
 function cFac(C){const s=S.fs||'lista',V=s==='nueva'?fForm(C,'factura'):s==='ds'?fForm(C,'documento_soporte'):s==='conf'?fConf(C):fLista(C);return`<div class="row" style="margin-bottom:10px">${FS.map(([k,l])=>`<button class="chip ${s===k?'on':''}" onclick="S.fs='${k}';R()">${l}</button>`).join('')}</div>`+V}
 const PLAY_URL='https://play.google.com/console/u/2/developers/9103965718672047086/app/4975628098068121222/publishing';
+function loginView(){const br='<div class="brand" style="color:var(--fg)">📍 CERQUITA <span>Admin</span></div>',wrap=x=>`<div class="login"><div class="card">${br}${x}</div></div>`,btn=(l,f)=>`<button class="b" style="width:100%;padding:11px;margin-top:8px" onclick="${f}">${l}</button>`,lnk=(l,f)=>`<p style="text-align:center;margin:10px 0 0"><a href="#" onclick="${f};return false">${l}</a></p>`;
+ if(S.mode==='forgot')return wrap(`<p class="mut">Escribe tu correo y te enviamos un enlace para crear una nueva contraseña.</p><input type="email" placeholder="Correo" value="${E(S.em)}" oninput="S.em=this.value" onkeydown="if(event.key==='Enter')A.forgot()">${btn('Enviar enlace','A.forgot()')}${lnk('Volver a ingresar',"S.mode='in';R()")}`);
+ if(S.mode==='recover')return wrap(`<p class="mut">Crea tu nueva contraseña (mínimo 8 caracteres).</p><div class="row" style="margin-bottom:8px"><input id="rc1" type="password" placeholder="Nueva contraseña" autocomplete="new-password" style="flex:1;box-sizing:border-box">${EYE('rc1')}</div><div class="row"><input id="rc2" type="password" placeholder="Repite la contraseña" autocomplete="new-password" style="flex:1;box-sizing:border-box" onkeydown="if(event.key==='Enter')A.recover()">${EYE('rc2')}</div>${btn('Guardar contraseña','A.recover()')}`);
+ return wrap(`<p class="mut">Acceso solo para personal autorizado.</p><input type="email" placeholder="Correo" value="${E(S.em)}" oninput="S.em=this.value"><div class="row" style="margin-top:8px"><input id="lg_pw" type="password" placeholder="Contraseña" value="${E(S.pw)}" oninput="S.pw=this.value" onkeydown="if(event.key==='Enter')A.login()" style="flex:1;box-sizing:border-box">${EYE('lg_pw')}</div>${btn('Ingresar','A.login()')}${lnk('¿Olvidaste tu contraseña?',"S.mode='forgot';R()")}`)}
 function playCard(){const p=S.play;if(!p)return'';const ok2=lv()>=2,d=playDays(),ro=ok2?'':'readonly',st=p.status;
  const pl=st==='aprobada'?pill('Aprobada','ok'):st==='rechazada'?pill('Rechazada','no'):pill('En revisión'+(d!==null?' · día '+(d+1):''),'wa');
  return`<div class="card"><div class="row" style="justify-content:space-between"><h3>▶️ Google Play</h3>${pl}</div><p class="mut" style="margin:4px 0 10px">Cerquita Móvil · prueba cerrada Alpha. El panel no puede leer Google: el estado lo cambias tú. Si pasan 7 días en revisión, o queda rechazada, sale un aviso arriba.</p>
@@ -862,7 +869,7 @@ const VIEWS={resumen:vResumen,mapa:vMapa,conductores:vConductores,viajes:vViajes
 function R(){
   if(S.u&&S.sec==='mapa'&&MM&&document.getElementById('lmap'))return;
   const el=document.getElementById('app'),ae=document.activeElement;if(ae&&['INPUT','SELECT'].includes(ae.tagName)&&el.contains(ae)&&S.p)return;
-  if(!S.u){el.innerHTML=`<div class="login"><div class="card"><div class="brand" style="color:var(--fg)">📍 CERQUITA <span>Admin</span></div><p class="mut">Acceso solo para personal autorizado.</p><input type="email" placeholder="Correo" value="${E(S.em)}" oninput="S.em=this.value"><input type="password" placeholder="Contraseña" oninput="S.pw=this.value" onkeydown="if(event.key==='Enter')A.login()"><button class="b" style="width:100%;padding:11px" onclick="A.login()">Ingresar</button></div></div>`;return}
+  if(S.mode==='recover'&&S.u||!S.u){el.innerHTML=loginView();return}
   if(!S.p){el.innerHTML='<p class="mut" style="padding:20px">Cargando…</p>';return}
   if(!lv()&&!isC()){el.innerHTML=`<div class="login"><div class="card"><h3>Sin acceso</h3><p>La cuenta <b>${E(S.u.email)}</b> no tiene permisos de administración. Pide a un administrador que te asigne un rol.</p><button class="b" onclick="A.out()">Cerrar sesión</button></div></div>`;return}
   const cur=NAV.find(n=>n[0]===S.sec);
@@ -871,6 +878,6 @@ function R(){
 let dt;const deb=()=>{clearTimeout(dt);dt=setTimeout(()=>{if(!['boveda','conta'].includes(S.sec))load(S.sec)},400)};
 async function boot(){S.p=await q(sb.from('profiles').select('*').eq('id',S.u.id).single());if(S.p&&S.p.role==='programador')S.sec='programador';R();if(!lv()&&!isC())return;
   if(!S.ch){S.ch=sb.channel('adm');['rides','sos_alerts','offers'].forEach(t=>S.ch.on('postgres_changes',{event:'*',schema:'public',table:t},deb));S.ch.subscribe()}load(S.sec)}
-sb.auth.onAuthStateChange((e,s)=>{S.u=s?.user||null;if(S.u)setTimeout(boot,0);else{S.p=null;S.D={};R()}});
+sb.auth.onAuthStateChange((e,s)=>{S.u=s?.user||null;if(e==='PASSWORD_RECOVERY'){S.mode='recover';R();return}if(S.u&&S.mode==='recover'){R();return}if(S.u)setTimeout(boot,0);else{S.p=null;S.D={};R()}});
 R();
 </script></body></html>
