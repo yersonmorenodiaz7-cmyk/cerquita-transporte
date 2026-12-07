@@ -914,7 +914,7 @@ async function dopen(id,keep){SD.sel=id;const d=await dq(sbD.rpc('admin_courier_
 
 const DA={
  mode(k){if(k==='d'&&S.app!=='d'){if(S.sec==='mapa'&&typeof mapStop==='function')mapStop();S.app='d';R();if(SD.p&&SD.p.role==='admin')dload(SD.sec)}else if(k==='m'){S.app='m';R();if(S.u)load(S.sec)}},
- async login(){const{error}=await sbD.auth.signInWithPassword({email:SD.em.trim(),password:SD.pw});if(error)toast('Domicilios: '+error.message)},
+ async login(){const em=(document.getElementById('dl_em')?.value||SD.em||'').trim(),pw=document.getElementById('dl_pw')?.value||SD.pw||'';if(!em||!pw)return toast('Escribe la contraseña de Domicilios');const{error}=await sbD.auth.signInWithPassword({email:em,password:pw});if(error)toast('Domicilios: '+error.message)},
  async out(){await sbD.auth.signOut()},
  go(s){SD.sec=s;SD.sel=null;SD.cl=null;SD.docf=null;SD.f={};RD(true);dload(s)},
  async open(id){SD.sel=id;RD(true);await dopen(id)},
@@ -1137,7 +1137,7 @@ function dmapInit(){const el=document.getElementById('dmap');if(!el||!window.L||
   const pts=[],dot=(la,lo,c,t)=>{if(la==null||lo==null||isNaN(la)||isNaN(lo))return;pts.push([la,lo]);L.circleMarker([la,lo],{radius:8,color:c,fillColor:c,fillOpacity:.8}).addTo(DM).bindPopup(E(t))};
   ((SD.D.mapa||{}).rows||[]).forEach(r=>{const n=(r.stores?.name||'Comercio')+' · '+(PEDD[r.status]||r.status);dot(r.stores?.lat,r.stores?.lng,'#2563eb','Comercio: '+n);dot(r.dest_lat,r.dest_lng,'#16a34a','Entrega: '+(r.address||'')+' ('+n+')');dot(r.courier_lat,r.courier_lng,'#ea580c','Repartidor: '+n)});
   if(pts.length)DM.fitBounds(pts,{padding:[30,30],maxZoom:15});setTimeout(()=>DM&&DM.invalidateSize(),100)}
-function dLogin(){return`<div class="login"><div class="card"><div class="brand" style="color:var(--fg)">🛵 CERQUITA <span>Domicilios</span></div><p class="mut">Entra con una cuenta de administrador de Cerquita Domicilios. Es una cuenta distinta a la de Móvil y solo hace falta una vez en este navegador.</p><input type="email" placeholder="Correo de Domicilios" value="${E(SD.em)}" oninput="SD.em=this.value"><div class="row" style="margin-top:8px"><input id="dl_pw" type="password" placeholder="Contraseña" value="${E(SD.pw)}" oninput="SD.pw=this.value" onkeydown="if(event.key==='Enter')DA.login()" style="flex:1;box-sizing:border-box">${EYE('dl_pw')}</div><button class="b" style="width:100%;margin-top:12px" onclick="DA.login()">Ingresar a Domicilios</button><button class="b g" style="width:100%;margin-top:8px" onclick="DA.mode('m')">← Volver a Móvil</button></div></div>`}
+function dLogin(){return`<div class="login"><div class="card"><div class="brand" style="color:var(--fg)">🛵 CERQUITA <span>Domicilios</span></div><p class="mut">Escribe la contraseña de tu cuenta de administrador de Domicilios. Solo se pide una vez en este navegador; después el botón Domicilios entra directo.</p><input id="dl_em" type="email" placeholder="Correo de Domicilios" value="${E(SD.em||'proasechdc+admin@gmail.com')}" oninput="SD.em=this.value"><div class="row" style="margin-top:8px"><input id="dl_pw" type="password" placeholder="Contraseña" value="${E(SD.pw)}" oninput="SD.pw=this.value" onkeydown="if(event.key==='Enter')DA.login()" style="flex:1;box-sizing:border-box">${EYE('dl_pw')}</div><button class="b" style="width:100%;margin-top:12px" onclick="DA.login()">Ingresar a Domicilios</button><button class="b g" style="width:100%;margin-top:8px" onclick="DA.mode('m')">← Volver a Móvil</button></div></div>`}
 function RD(force){
   const el=document.getElementById('app'),ae=document.activeElement;if(!force&&ae&&['INPUT','SELECT'].includes(ae.tagName)&&el.contains(ae))return;
   if(!SD.u){el.innerHTML=dLogin();return}
@@ -1148,6 +1148,7 @@ function RD(force){
   <main class="main"><div class="bar"><h2>${cur[1]}</h2>${S.csv?`<button class="b g" onclick="A.csv()">⬇ Exportar CSV</button>`:''}<button class="b g" onclick="dload(SD.sec)">↻ Actualizar</button><span class="mut">${E(SD.u.email)} · Domicilios</span><button class="b g" onclick="DA.out()">Salir de Domicilios</button></div>${body}</main></div>`;if(cur[0]==='mapa')setTimeout(dmapInit,0);else if(DM){try{DM.remove()}catch(e){}DM=null}}
 async function dboot(){SD.p=await dq(sbD.from('profiles').select('*').eq('id',SD.u.id).maybeSingle());if(S.app==='d'){RD(true);if(SD.p&&SD.p.role==='admin')dload(SD.sec)}}
 sbD.auth.onAuthStateChange((e,s)=>{SD.u=s?.user||null;if(SD.u)setTimeout(dboot,0);else{SD.p=null;SD.D={};SD.sel=null;if(S.app==='d')RD(true)}});
+sb.auth.onAuthStateChange((e)=>{if(e==='SIGNED_OUT'){try{sbD.auth.signOut()}catch(_){}}});
 S.app='m';
 function R(){if(S.u&&S.app==='d'&&lv()>=3)return RD();return RM()}
 
