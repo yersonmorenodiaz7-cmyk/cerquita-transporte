@@ -104,7 +104,7 @@ async forgot(){const em=(S.em||'').trim();if(!em)return toast('Escribe tu correo
 async recover(){const a=FV('rc1'),b=document.getElementById('rc2')?document.getElementById('rc2').value.trim():'';if(a.length<8)return toast('La contraseña debe tener al menos 8 caracteres');if(a!==b)return toast('Las contraseñas no coinciden');const{error}=await sb.auth.updateUser({password:a});if(error)return toast(error.message);S.mode='in';S.pw='';history.replaceState(null,'',location.pathname);toast('Contraseña actualizada');setTimeout(boot,0)},
 async login(){const{error}=await sb.auth.signInWithPassword({email:S.em.trim(),password:S.pw});if(error)toast(error.message)},
 out(){vlockQ();sb.auth.signOut()},
-go(s){if(S.sec==='mapa'&&s!=='mapa')mapStop();if(S.sec==='boveda'&&s!=='boveda')vlockQ();S.sec=s;S.csv=null;R();load(s)},
+go(s){if(S.sec==='mapa'&&s!=='mapa')mapStop();if(S.sec==='boveda'&&s!=='boveda')vlockQ();VT.ap='m';S.sec=s;S.csv=null;R();load(s)},
 async approve(id){let r=await sb.rpc('approve_driver',{p_driver:id,p_force:false});
   if(r.error){if(lv()>=3&&confirm(r.error.message+'\n\n¿Aprobar de todos modos? Quedará registrado en la auditoría.'))r=await sb.rpc('approve_driver',{p_driver:id,p_force:true});if(r.error)return toast(r.error.message)}
   toast('Conductor aprobado');load('conductores')},
@@ -144,18 +144,19 @@ async vrecover(){const g=i=>document.getElementById(i).value,code=vnorm(g('vr'))
  let dek;try{dek=await vunwrap(code,m.salt_r,m.wrap_r)}catch(e){return toast('Código de recuperación incorrecto')}
  try{const c2=vcode(),wm=await vwrapKey(dek,a),wr=await vwrapKey(dek,vnorm(c2));VT.pend={mode:'rewrap',dek,code:c2,salt:wm.salt,wrap_m:wm.wrap,salt_r:wr.salt,wrap_r:wr.wrap};VT.rec=false;R()}catch(e){toast('No se pudo: '+e.message)}},
 async vnewcode(){if(!VT.key)return;const m=S.D.boveda,c2=vcode(),wr=await vwrapKey(VT.key,vnorm(c2));VT.pend={mode:'rewrap',dek:VT.key,code:c2,salt:m.salt,wrap_m:m.wrap_m,salt_r:wr.salt,wrap_r:wr.wrap};VT.chg=false;VT.edit=null;R()},
-vlock(auto){vlockQ();if(S.sec==='boveda')R();if(auto)toast('Bóveda cerrada por inactividad')},
+vlock(auto){vlockQ();if(S.sec==='boveda'||(S.app==='d'&&SD.sec==='boveda'))R();if(auto)toast('Bóveda cerrada por inactividad')},
 vnew(){VT.edit='new';VT.chg=false;R()},vedit(id){VT.edit=id;VT.chg=false;R()},vcancel(){VT.edit=null;VT.chg=false;R()},
 vshow(id,f){VT.shown[id+f]=!VT.shown[id+f];R()},
 vcopy(id,f){const it=VT.items.find(x=>x.id===id);if(!it||!it[f])return;navigator.clipboard.writeText(it[f]).then(()=>{toast('Copiado. Se borra del portapapeles en 30 segundos');setTimeout(()=>navigator.clipboard.writeText(' ').catch(()=>{}),30000)}).catch(()=>toast('Tu navegador no dejó copiar. Usa el ojo y copia a mano'))},
 async vsave(){if(!VT.key)return;const v=i=>document.getElementById('vf_'+i).value,o={svc:v('svc').trim(),user:v('user').trim(),pass:v('pass'),token:v('token').trim(),url:v('url').trim(),exp:v('exp'),notes:v('notes')};
  if(!o.svc)return toast('Escribe el nombre del servicio');
+ const prev=VT.edit==='new'?null:VT.items.find(x=>x.id===VT.edit);if(prev?prev.app==='domicilios':VT.ap==='d')o.app='domicilios';
  const c=await VC.seal(VT.key,o),{error}=await sb.rpc('vault_save',{p_id:VT.edit==='new'?null:VT.edit,p_cipher:c});if(error)return toast(error.message);
  VT.edit=null;await load('boveda');await vdec();R();toast('Guardado')},
 async vdel(id){if(!confirm('¿Eliminar esta ficha? No se puede deshacer.'))return;const{error}=await sb.rpc('vault_delete',{p_id:id});if(error)return toast(error.message);await load('boveda');await vdec();R();toast('Ficha eliminada')},
-async vseed(){if(!VT.key)return;const have=VT.items.map(x=>x.svc);for(const n of VS){if(have.includes(n))continue;const c=await VC.seal(VT.key,{svc:n,user:'',pass:'',token:'',url:VU[n]||'',exp:'',notes:''}),{error}=await sb.rpc('vault_save',{p_id:null,p_cipher:c});if(error)return toast(error.message)}
+async vseed(){if(!VT.key)return;const D=VT.ap==='d',have=VT.items.map(x=>x.svc);for(const n of (D?VSD:VS)){if(have.includes(n))continue;const o={svc:n,user:'',pass:'',token:'',url:(D?VUD:VU)[n]||'',exp:'',notes:''};if(D)o.app='domicilios';const c=await VC.seal(VT.key,o),{error}=await sb.rpc('vault_save',{p_id:null,p_cipher:c});if(error)return toast(error.message)}
  await load('boveda');await vdec();R();toast('Fichas creadas. Ábrelas con Editar y llénalas')},
-async vlinks(){if(!VT.key)return;let n=0;for(const it of VT.items){if(it.url||!VU[it.svc])continue;const{id,upd,...o}=it;o.url=VU[it.svc];const{error}=await sb.rpc('vault_save',{p_id:id,p_cipher:await VC.seal(VT.key,o)});if(error)return toast(error.message);n++}
+async vlinks(){if(!VT.key)return;let n=0;for(const it of VT.items){const U=VT.ap==='d'?VUD:VU;if(it.url||!U[it.svc])continue;const{id,upd,...o}=it;o.url=U[it.svc];const{error}=await sb.rpc('vault_save',{p_id:id,p_cipher:await VC.seal(VT.key,o)});if(error)return toast(error.message);n++}
  await load('boveda');await vdec();R();toast(n?n+' ficha(s) con enlaces completados':'No había fichas sin enlace')},
 vchgForm(){VT.chg=!VT.chg;VT.edit=null;R()},
 async vchange(){const g=i=>document.getElementById(i).value,a=g('vn1'),b=g('vn2'),m=S.D.boveda;if(a.length<12)return toast('La clave nueva debe tener mínimo 12 caracteres');if(a!==b)return toast('Las dos claves nuevas no son iguales');
@@ -329,6 +330,8 @@ function playBanner(){const L=playAlerts();if(!L.length)return'';const a=L[0];
  return`<div style="background:${a.r?'#fde8ea':'#fff4d6'};border:2px solid ${a.r?'#d92d3a':'#e8a317'};border-radius:12px;padding:10px 14px;margin-bottom:10px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><span>${a.r?'🔴':'⚠️'} <b>Google Play:</b> ${a.r?'la versión '+E(S.play.version||'')+' fue <b>rechazada</b>. Revisa el correo de Google y la consola.':'la versión '+E(S.play.version||'')+' lleva <b>'+a.d+' días en revisión</b>. Entra a revisar el estado.'}</span><button class="b s" onclick="A.go('salud')">Ver tarjeta</button></div>`}
 const VT={key:null,items:[],edit:null,chg:false,rec:false,pend:null,shown:{},t:null};
 const VS=['GitHub','Vercel','Gmail','Supabase','Expo','Google Play Console','Administrador del panel'];
+const VSD=['GitHub','Supabase','Gmail','Expo','Google Maps','Google Play Console','Administrador del panel'];
+const VUD={'GitHub':'https://github.com/proasechdc-art/app-cerca','Supabase':'https://supabase.com/dashboard/project/rlaxqsuxemawtiizvicq\nhttps://supabase.com/dashboard/project/rlaxqsuxemawtiizvicq/auth/users','Gmail':'https://mail.google.com','Expo':'https://expo.dev/accounts/19821974/projects/cerquita','Google Maps':'https://console.cloud.google.com/google/maps-apis','Google Play Console':'https://play.google.com/console','Administrador del panel':'https://yersonmorenodiaz7-cmyk.github.io/cerquita-transporte/admin.html'};
 const VU={'GitHub':'https://github.com/yersonmorenodiaz7-cmyk/cerquita-transporte\nhttps://github.com/yersonmorenodiaz7-cmyk/cerquita-transporte/settings/secrets/actions','Vercel':'https://vercel.com/login','Gmail':'https://mail.google.com','Supabase':'https://supabase.com/dashboard/project/bwcluuunbaxpmdpscekg\nhttps://supabase.com/dashboard/project/bwcluuunbaxpmdpscekg/functions/secrets','Expo':'https://expo.dev/accounts/19821974/projects/cerquita\nhttps://expo.dev/accounts/19821974/projects/cerquita/updates','Google Play Console':'https://play.google.com/console/u/2/developers/9103965718672047086/app/4975628098068121222/publishing','Administrador del panel':'https://yersonmorenodiaz7-cmyk.github.io/cerquita-transporte/admin.html'};
 const VC={enc:new TextEncoder(),dec:new TextDecoder(),
  b64(a){let s='';new Uint8Array(a).forEach(x=>s+=String.fromCharCode(x));return btoa(s)},
@@ -343,8 +346,9 @@ async function vwrapKey(dek,secret){const salt=crypto.getRandomValues(new Uint8A
 async function vunwrap(secret,salt,wrap){const k=await VC.key(secret,VC.unb64(salt)),o=await VC.open(k,wrap);return crypto.subtle.importKey('raw',VC.unb64(o.k),{name:'AES-GCM'},true,['encrypt','decrypt'])}
 const EYE=id=>`<button class="b s" type="button" aria-label="Ver u ocultar" onclick="const i=document.getElementById('${id}');i.type=i.type==='password'?'text':'password'">👁</button>`;
 function vtouch(){if(!VT.key)return;clearTimeout(VT.t);VT.t=setTimeout(()=>A.vlock(true),300000)}
-function vlockQ(){VT.key=null;VT.items=[];VT.edit=null;VT.chg=false;VT.rec=false;VT.pend=null;VT.shown={};clearTimeout(VT.t)}
-async function vdec(){const out=[];for(const r of (S.D.bovedaRows||[])){try{const o=await VC.open(VT.key,r.cipher);out.push({id:r.id,upd:r.updated_at,...o})}catch(e){}}VT.items=out.sort((a,b)=>(a.svc||'').localeCompare(b.svc||''))}
+function vlockQ(){VT.key=null;VT.items=[];VT.all=[];VT.edit=null;VT.chg=false;VT.rec=false;VT.pend=null;VT.shown={};clearTimeout(VT.t)}
+async function vdec(){const out=[];for(const r of (S.D.bovedaRows||[])){try{const o=await VC.open(VT.key,r.cipher);out.push({id:r.id,upd:r.updated_at,...o})}catch(e){}}VT.all=out;vfilter()}
+function vfilter(){VT.items=(VT.all||[]).filter(o=>(VT.ap==='d')===(o.app==='domicilios')).sort((a,b)=>(a.svc||'').localeCompare(b.svc||''))}
 ['click','keydown'].forEach(e=>document.addEventListener(e,vtouch,true));
 function vForm(it){const n=it||{svc:'',user:'',pass:'',token:'',url:'',exp:'',notes:''},f=(id,l,v,ex)=>`<div style="margin-top:8px"><div class="mut">${l}</div>${ex||`<input id="vf_${id}" value="${E(v||'')}" autocomplete="off" style="width:100%;box-sizing:border-box">`}</div>`;
  const sec=(id,l,v)=>f(id,l,v,`<div class="row"><input id="vf_${id}" type="password" value="${E(v||'')}" autocomplete="new-password" style="flex:1;box-sizing:border-box"><button class="b s" type="button" onclick="const i=document.getElementById('vf_${id}');i.type=i.type==='password'?'text':'password'">👁</button></div>`);
@@ -385,7 +389,7 @@ function vBoveda(){if(lv()<3)return'<p class="mut">Solo el administrador puede v
   <button class="b g" onclick="A.vopen()">Abrir bóveda</button>
   <p style="margin:12px 0 0"><a href="#" onclick="A.vrec(true);return false" style="color:var(--acc);font-weight:600">¿Olvidaste la clave? Usar mi código de recuperación</a></p>
   <p class="mut" style="margin:8px 0 0">Se cierra sola a los 5 minutos sin actividad y cuando sales de esta sección.</p></div>`}
- const bad=(S.D.bovedaRows||[]).length-VT.items.length;
+ const bad=(S.D.bovedaRows||[]).length-(VT.all||VT.items).length;
  return`<div class="row" style="justify-content:space-between;flex-wrap:wrap;margin-bottom:10px"><span>${pill('Abierta · se cierra a los 5 min sin actividad','ok')}</span><span class="row" style="flex-wrap:wrap"><button class="b s g" onclick="A.vnew()">+ Agregar acceso</button>${VT.items.length?'':`<button class="b s" onclick="A.vseed()">Crear las 7 fichas</button>`}<button class="b s" onclick="A.vlinks()">Completar enlaces</button><button class="b s" onclick="A.vchgForm()">Cambiar clave maestra</button><button class="b s" onclick="A.vnewcode()">Nuevo código de recuperación</button><button class="b s r" onclick="A.vlock()">🔒 Cerrar ahora</button></span></div>
  ${bad>0?`<div style="background:#fde8ea;border:1px solid #d92d3a;border-radius:10px;padding:8px 12px;margin-bottom:10px">${bad} ficha(s) no se pudieron descifrar.</div>`:''}
  ${VT.chg?`<div class="card" style="border:2px solid var(--acc)"><h3>Cambiar clave maestra</h3><p class="mut" style="margin:0 0 8px">Tus fichas no se tocan. Anota la clave nueva en papel antes de guardar.</p>${pw('vn1','Clave nueva (mínimo 12)')}${pw('vn2','Repite la clave nueva')}<div class="row"><button class="b s g" onclick="A.vchange()">Cambiar clave</button><button class="b s" onclick="A.vcancel()">Cancelar</button></div></div>`:''}
@@ -880,7 +884,7 @@ const ROLD={cliente:'Cliente',comercio:'Comercio',repartidor:'Repartidor',admin:
 const SOLD={pending_review:'En revisión',approved:'Aprobada',rejected:'Rechazada',draft:'Borrador',pending:'Pendiente'};
 const AUDD={payment_created:'Pago creado',payment_approved:'Pago aprobado (Wompi)',payment_declined:'Pago rechazado',payment_failed:'Pago fallido',payment_cancelled:'Pago anulado',payment_amount_mismatch:'El monto no coincide',payment_event_after_approved:'Aviso posterior a un pago aprobado',order_delivered_ledger:'Pedido entregado: dinero registrado',settlement_created:'Liquidación creada',settlement_approved:'Liquidación aprobada',payout_paid:'Pago al beneficiario confirmado',settlement_closed:'Liquidación cerrada',settlement_cancelled:'Liquidación cancelada',settings_changed:'Tarifas cambiadas',order_cancelled:'Pedido cancelado',refund_confirmed:'Reembolso confirmado',payment_approved_after_cancel:'Pago recibido de un pedido cancelado',admin_role_assigned:'Rol de administrador asignado'};
 const RSND={missing_item:'Falta un producto',bad_condition:'Producto en mal estado',wrong_order:'Pedido equivocado',not_received:'No le llegó',other:'Otro problema'};
-const DNAV=[['inicio','Inicio','▦'],['mapa','Mapa en vivo','🗺️'],['pedidos','Pedidos','📦'],['comercios','Comercios','🏪'],['repartidores','Solicitudes de repartidores','🛵'],['documentos','Documentos solicitados','📄'],['usuarios','Usuarios','👥'],['liquidar','Por liquidar','💰'],['billeteras','Billeteras','👛'],['liquidaciones','Liquidaciones y reembolsos','🧾'],['contabilidad','Contabilidad (resumen)','🧮'],['salud','Salud del sistema','🩺'],['productos','Productos','🍽️'],['calif','Calificaciones','⭐'],['reclamos','Reclamos','📝'],['cupones','Cupones','🏷️'],['tarifas','Tarifas y reglas','⚙️'],['auditoria','Auditoría','📜'],['boveda','Bóveda de accesos','🔐'],['programador','Programador','🛠️']];
+const DNAV=[['inicio','Inicio','▦'],['mapa','Mapa en vivo','🗺️'],['pedidos','Pedidos','📦'],['comercios','Comercios','🏪'],['repartidores','Solicitudes de repartidores','🛵'],['documentos','Documentos solicitados','📄'],['usuarios','Usuarios','👥'],['liquidar','Por liquidar','💰'],['billeteras','Billeteras','👛'],['liquidaciones','Liquidaciones y reembolsos','🧾'],['contabilidad','Contabilidad (resumen)','🧮'],['salud','Salud del sistema','🩺'],['productos','Productos','🍽️'],['calif','Calificaciones','⭐'],['reclamos','Reclamos','📝'],['cupones','Cupones','🏷️'],['tarifas','Tarifas y reglas','⚙️'],['auditoria','Auditoría','📜'],['boveda','Bóveda de accesos','🔐']];
 const up=v=>String(v||'').toUpperCase();
 const dpill=(t,c)=>`<span class="pill ${c||''}">${E(t)}</span>`;
 const dst=s=>({delivered:'ok',approved:'ok',APPROVED:'ok',PAGADA:'ok',cancelled:'no',canceled:'no',rejected:'no',REJECTED:'no',pending_review:'wa',OPEN:'wa',CALCULADA:'wa',APROBADA:'wa'}[s]||'');
@@ -909,6 +913,7 @@ async function dload(sec){const D=SD.D;
   if(sec==='salud'){const t0=performance.now();const[a,b,o,pd,cl,rf,ap]=await Promise.all([dq(sbD.rpc('admin_summary')),dq(sbD.rpc('admin_status_counts')),dq(sbD.rpc('admin_orders',{p_limit:300})),dq(sbD.rpc('admin_pending')),dq(sbD.rpc('admin_claims')),dq(sbD.rpc('admin_refunds')),dq(sbD.rpc('admin_courier_applications'))]);D.salud={ms:Math.round(performance.now()-t0),s:a,e:b,o:o||[],pd:pd||[],cl:cl||[],rf:rf||[],ap:ap||[],at:new Date()}}
   if(sec==='productos'){const r=await sbD.from('products').select('*, stores(name)').order('name').limit(600);D.productos={rows:r.data||[],err:r.error?r.error.message:null}}
   if(sec==='calif'){const r=await sbD.from('reviews').select('*, stores(name)').order('created_at',{ascending:false}).limit(400);D.calif={rows:r.data||[],err:r.error?r.error.message:null}}
+  if(sec==='boveda'){VT.ap='d';await load('boveda');if(VT.key)await vdec()}
   if(sec==='auditoria')D.auditoria=await dq(sbD.from('audit_log').select('*').order('id',{ascending:false}).limit(60))||[];
   RD(true)}
 async function dopen(id,keep){SD.sel=id;const d=await dq(sbD.rpc('admin_courier_application',{p_courier:id}));SD.D.detalle=d||null;SD.urls={};
@@ -916,10 +921,10 @@ async function dopen(id,keep){SD.sel=id;const d=await dq(sbD.rpc('admin_courier_
   if(!keep)RD(true)}
 
 const DA={
- mode(k){if(k==='d'&&S.app!=='d'){if(S.sec==='mapa'&&typeof mapStop==='function')mapStop();S.app='d';R();if(!SD.u)dBridge();if(SD.p&&SD.p.role==='admin')dload(SD.sec)}else if(k==='m'){S.app='m';R();if(S.u)load(S.sec)}},
+ mode(k){if(S.app!==k&&VT.key)vlockQ();VT.ap=k==='d'?'d':'m';if(k==='d'&&S.app!=='d'){if(S.sec==='mapa'&&typeof mapStop==='function')mapStop();S.app='d';R();if(!SD.u)dBridge();if(SD.p&&SD.p.role==='admin')dload(SD.sec)}else if(k==='m'){S.app='m';R();if(S.u)load(S.sec)}},
  async login(){const em=(document.getElementById('dl_em')?.value||SD.em||'').trim(),pw=document.getElementById('dl_pw')?.value||SD.pw||'';if(!em||!pw)return toast('Escribe la contraseña de Domicilios');const{error}=await sbD.auth.signInWithPassword({email:em,password:pw});if(error)toast('Domicilios: '+error.message)},
  async out(){await sbD.auth.signOut()},
- go(s){if(s==='boveda'||s==='programador'){S.sec=s;S.csv=null;DA.mode('m');return}SD.sec=s;SD.sel=null;SD.cl=null;SD.docf=null;SD.f={};RD(true);dload(s)},
+ go(s){if(SD.sec==='boveda'&&s!=='boveda')vlockQ();if(s==='boveda')VT.ap='d';SD.sec=s;SD.sel=null;SD.cl=null;SD.docf=null;SD.f={};RD(true);dload(s)},
  async open(id){SD.sel=id;RD(true);await dopen(id)},
  back(){SD.sel=null;SD.D.detalle=null;RD(true);dload('repartidores')},
  async run(p,ok){const{error}=await p;if(error)return toast('Domicilios: '+error.message);toast(ok);dload(SD.sec)},
@@ -1006,6 +1011,7 @@ const DV={
  reclamos(){const L=SD.D.reclamos;if(!L)return dwait;const c=SD.cl;
   const form=c?(()=>{const x=L.find(y=>y.id===c.id)||{};return`<div class="card"><h3>Resolver reclamo · ${E(x.store_name||'')} · pedido ${$c(x.order_total)}</h3><p class="mut" style="margin:0 0 6px">Valor a reembolsar (0 = rechazar el reclamo)</p><input type="number" value="${E(c.amt)}" oninput="SD.cl.amt=this.value" style="width:180px"><p class="mut" style="margin:10px 0 6px">¿Quién asume el costo?</p><select onchange="SD.cl.fault=this.value"><option value="merchant" ${c.fault==='merchant'?'selected':''}>El comercio</option><option value="courier" ${c.fault==='courier'?'selected':''}>El repartidor</option><option value="cerquita" ${c.fault==='cerquita'?'selected':''}>Cerquita</option></select><div style="margin-top:10px"><input placeholder="Nota (opcional)" value="${E(c.note)}" oninput="SD.cl.note=this.value" style="width:320px"></div><div class="row" style="margin-top:10px"><button class="b" onclick="DA.claimSave()">Guardar decisión</button><button class="b g" onclick="DA.claimClose()">Cancelar</button></div></div>`})():'';
   return dro+form+`<div class="card">${TB(['Fecha','Motivo','Comercio','Cliente','Pedido','Estado','Decisión',''],L.map(c=>[fd(c.created_at),E(RSND[c.reason]||c.reason)+(c.description?'<br><span class="mut">'+E(c.description)+'</span>':''),E(c.store_name),E(c.email),$c(c.order_total),dpill(up(c.status)==='OPEN'?'Abierto':up(c.status)==='APPROVED'?'Aprobado':'Rechazado',dst(up(c.status))),up(c.status)==='OPEN'?'—':'Reembolso '+$c(c.refund_amount||0)+' · asume: '+E(c.fault||'—')+(c.admin_note?' · '+E(c.admin_note):''),!['APPROVED','REJECTED','RESOLVED','DENIED'].includes(up(c.status))?`<button class="b s" onclick="DA.claimOpen('${E(c.id)}',${Number(c.order_total)||0})">Resolver</button>`:'']),'No hay reclamos')}</div>`},
+ boveda(){return`<p class="mut" style="margin:0 0 12px">Bóveda de <b>Cerquita Domicilios</b>: aquí van el GitHub, Supabase, Gmail y Google Maps de Domicilios. Sus fichas son aparte de las de Móvil; se abre con la misma clave maestra.</p>`+vBoveda()},
  salud(){const H=SD.D.salud;if(!H)return dwait;const now=Date.now(),h=(x)=>(now-new Date(x).getTime())/36e5;
   const act=['awaiting_payment','pending','preparing','ready','on_way'];
   const atasc=H.o.filter(r=>act.includes(r.status)&&h(r.created_at)>2);
