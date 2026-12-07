@@ -1148,8 +1148,8 @@ function RD(force){
   el.innerHTML=`<div class="app"><aside class="side"><div class="brand">🛵 CERQUITA <span>Domicilios</span></div>${SWT('d')}${DNAV.map(([k,l,i])=>`<button class="nav ${SD.sec===k?'on':''}" onclick="DA.go('${k}')"><span>${i}</span>${l}</button>`).join('')}</aside>
   <main class="main"><div class="bar"><h2>${cur[1]}</h2>${S.csv?`<button class="b g" onclick="A.csv()">⬇ Exportar CSV</button>`:''}<button class="b g" onclick="dload(SD.sec)">↻ Actualizar</button><span class="mut">${E(S.p.full_name||S.u.email)} · ${S.p.role}</span><button class="b g" onclick="A.out()">Salir</button></div>${body}</main></div>`;if(cur[0]==='mapa')setTimeout(dmapInit,0);else if(DM){try{DM.remove()}catch(e){}DM=null}}
 async function dboot(){SD.p=await dq(sbD.from('profiles').select('*').eq('id',SD.u.id).maybeSingle());if(S.app==='d'){RD(true);if(SD.p&&SD.p.role==='admin')dload(SD.sec)}}
-sbD.auth.onAuthStateChange((e,s)=>{SD.u=s?.user||null;if(SD.u)setTimeout(dboot,0);else{SD.p=null;SD.D={};SD.sel=null;if(S.app==='d')RD(true)}});
-sb.auth.onAuthStateChange((e)=>{if(e==='SIGNED_OUT'){try{sbD.auth.signOut()}catch(_){}}});
+sbD.auth.onAuthStateChange((e,s)=>{SD.u=s?.user||null;if(SD.u)setTimeout(dboot,0);else{SD.p=null;SD.D={};SD.sel=null;if(S.app==='d')R()}});
+sb.auth.onAuthStateChange((e)=>{if(e==='SIGNED_OUT'){S.app='m';SD.err='';try{sbD.auth.signOut()}catch(_){}}});
 S.app='m';
 function R(){if(S.u&&S.app==='d'&&lv()>=3)return RD();return RM()}
 
@@ -1165,6 +1165,6 @@ function RM(){
 let dt;const deb=()=>{clearTimeout(dt);dt=setTimeout(()=>{if(!['boveda','conta'].includes(S.sec))load(S.sec)},400)};
 async function boot(){S.p=await q(sb.from('profiles').select('*').eq('id',S.u.id).single());if(S.p&&S.p.role==='programador')S.sec='programador';R();if(!lv()&&!isC())return;
   if(!S.ch){S.ch=sb.channel('adm');['rides','sos_alerts','offers'].forEach(t=>S.ch.on('postgres_changes',{event:'*',schema:'public',table:t},deb));S.ch.subscribe()}load(S.sec)}
-sb.auth.onAuthStateChange((e,s)=>{S.u=s?.user||null;if(e==='PASSWORD_RECOVERY'){S.mode='recover';R();return}if(S.u&&S.mode==='recover'){R();return}if(S.u)setTimeout(boot,0);else{S.p=null;S.D={};R()}});
+sb.auth.onAuthStateChange((e,s)=>{S.u=s?.user||null;if(e==='PASSWORD_RECOVERY'){S.mode='recover';R();return}if(S.u&&S.mode==='recover'){R();return}if(S.u)setTimeout(boot,0);else{S.p=null;S.D={};S.app='m';R()}});
 R();
 </script></body></html>
